@@ -3,13 +3,18 @@ package io.atlas.platform.runtime;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.atlas.platform.contracts.AuthorizedTarget;
 import io.atlas.platform.contracts.ContractJson;
+import io.atlas.platform.contracts.NativeAdapter;
 import io.atlas.platform.contracts.ExecutionCommand;
 import io.atlas.platform.contracts.WorkerRoute;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 
@@ -20,9 +25,22 @@ final class CommandListener {
     private final WorkerLedger ledger;
     private final WorkerRoute route;
 
-    CommandListener(WorkerLedger ledger, WorkerRoute route, @Value("${atlas.simulator-enabled}") boolean enabled) {
-        if (!enabled) {
-            throw new IllegalStateException("This worker assembly requires explicit simulator mode");
+    private final TargetRegistry registry;
+    private final NativeAdapter<?> adapter;
+
+    CommandListener(WorkerLedger ledger, WorkerRoute route, ObjectProvider<TargetRegistry> registry,
+            ObjectProvider<NativeAdapter<?>> adapter, Environment environment,
+            @Value("${atlas.simulator-enabled:false}") boolean simulatorEnabled,
+            @Value("${atlas.worker.command-topic}") String commandTopic,
+            @Value("${atlas.worker.observation-topic}") String observationTopic,
+            @Value("${spring.kafka.consumer.group-id}") String groupId) {
+        this.registry = registry.getIfAvailable();
+        this.adapter = adapter.getIfAvailable();
+        boolean local = environment.acceptsProfiles(Profiles.of("local-simulator"));
+        if (local == (this.registry != null) || simulatorEnabled != local
+                || !route.commandTopic().equals(commandTopic) || !route.observationTopic().equals(observationTopic)
+                || !groupId.endsWith(io.atlas.platform.contracts.RouteCatalog.aws(route.workerId()).consumerGroup())) {
+            throw new IllegalStateException("Configure one explicit worker profile and its catalog route and group");
         }
         this.ledger = ledger;
         this.route = route;
@@ -31,6 +49,9 @@ final class CommandListener {
     @KafkaListener(topics = "${atlas.worker.command-topic}")
     void receive(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) {
         try {
+            if (!route.commandTopic().equals(record.topic())) {
+                throw new IllegalArgumentException("UNTRUSTED_COMMAND_TOPIC");
+            }
             String payload = record.value();
             if (payload == null || payload.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
                 throw new IllegalArgumentException("COMMAND_SIZE_OR_EMPTY");
@@ -41,24 +62,37 @@ final class CommandListener {
             }
             ExecutionCommand command = mapper.treeToValue(raw, ExecutionCommand.class);
             command.validate(route, record.key());
-            if (!"local".equals(command.tenantId()) || !"mock-atlas".equals(command.applicationId())
-                    || !"simulator".equals(command.targetRef()) || command.targetVersion() != 1) {
-                throw new IllegalArgumentException("UNKNOWN_SIMULATOR_TARGET");
-            }
-            if (command.requestsExecution()) {
-                JsonNode scenario = command.parameters().path("scenario");
-                if (command.parameters().size() > (scenario.isMissingNode() ? 0 : 1)
-                        || (!scenario.isMissingNode() && (!scenario.isTextual() || !SCENARIOS.contains(scenario.asText())))) {
-                    throw new IllegalArgumentException("INVALID_SIMULATOR_PARAMETERS");
+            AuthorizedTarget target = null;
+            if (registry == null) {
+                validateSimulator(command);
+            } else {
+                target = registry.resolve(command);
+                if (command.requestsExecution()) {
+                    adapter.parameters(target, command.parameters());
                 }
             }
-            ledger.stage(record, raw, command);
+            ledger.stage(record, raw, command, target);
         } catch (JsonProcessingException error) {
             ledger.quarantine(record, "MALFORMED_JSON");
         } catch (IllegalArgumentException error) {
-            ledger.quarantine(record, error.getMessage());
+            String code = java.util.Objects.toString(error.getMessage(), "");
+            ledger.quarantine(record, code.matches("[A-Z0-9_]{1,80}") ? code : "INVALID_COMMAND");
         }
         acknowledgment.acknowledge();
+    }
+
+    private void validateSimulator(ExecutionCommand command) {
+        if (!"local".equals(command.tenantId()) || !"mock-atlas".equals(command.applicationId())
+                || !"simulator".equals(command.targetRef()) || command.targetVersion() != 1) {
+            throw new IllegalArgumentException("UNKNOWN_SIMULATOR_TARGET");
+        }
+        if (command.requestsExecution()) {
+            JsonNode scenario = command.parameters().path("scenario");
+            if (command.parameters().size() > (scenario.isMissingNode() ? 0 : 1)
+                    || (!scenario.isMissingNode() && (!scenario.isTextual() || !SCENARIOS.contains(scenario.asText())))) {
+                throw new IllegalArgumentException("INVALID_SIMULATOR_PARAMETERS");
+            }
+        }
     }
 
     private boolean timestampsAreText(JsonNode raw) {

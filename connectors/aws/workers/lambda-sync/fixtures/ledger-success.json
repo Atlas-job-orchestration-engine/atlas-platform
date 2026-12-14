@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "executionRecordId": "sandbox-ledger-example",
+  "functionArn": "arn:aws:lambda:us-east-1:111122223333:function:atlas-finance-sync:7",
+  "executedVersion": "7",
+  "technicalStatus": "SUCCEEDED",
+  "_atlas": {
+    "tenantId": "finance",
+    "jobRunId": "job-1",
+    "attemptId": "attempt-1",
+    "targetRef": "finance-lambda-sync",
+    "targetVersion": 1,
+    "token": "44444444-4444-4444-8444-444444444444"
+  },
+  "result": {
+    "recordsProcessed": 3,
+    "checksPassed": true
+  }
+}

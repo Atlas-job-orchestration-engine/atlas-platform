@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "eventId": "11111111-1111-4111-8111-111111111111",
+  "eventType": "EXECUTION_REQUESTED",
+  "occurredAt": "2026-12-14T06:30:00Z",
+  "tenantId": "finance",
+  "applicationId": "reconciliation",
+  "workflowRunId": "workflow-1",
+  "nodeId": "transform",
+  "jobRunId": "job-1",
+  "attemptId": "attempt-1",
+  "attemptNumber": 1,
+  "connectorType": "AWS",
+  "jobType": "LAMBDA_SYNC",
+  "targetRef": "finance-lambda-sync",
+  "targetVersion": 1,
+  "jobDefinitionVersion": 1,
+  "idempotencyKey": "finance:job-1:1",
+  "correlationId": "correlation-1",
+  "effectivePriority": "STANDARD",
+  "parameters": {
+    "businessDate": "2026-12-14",
+    "dryRun": true
+  },
+  "submissionDeadlineAt": "2026-12-14T06:35:00Z",
+  "route": {
+    "workerId": "aws-lambda-sync",
+    "routeVersion": 1
+  }
+}

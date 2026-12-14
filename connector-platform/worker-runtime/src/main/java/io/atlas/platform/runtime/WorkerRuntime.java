@@ -15,7 +15,7 @@ import org.springframework.util.backoff.FixedBackOff;
 @Configuration(proxyBeanMethods = false)
 @EnableKafka
 @EnableScheduling
-@Import({CommandListener.class, WorkerLedger.class, WorkerTasks.class})
+@Import({CommandListener.class, WorkerLedger.class, WorkerTasks.class, NativeWorkerConfiguration.class, WorkerMetrics.class})
 public class WorkerRuntime {
     @Bean
     ConcurrentKafkaListenerContainerFactory<Object, Object> kafkaListenerContainerFactory(

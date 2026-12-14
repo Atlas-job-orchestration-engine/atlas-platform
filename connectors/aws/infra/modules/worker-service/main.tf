@@ -17,15 +17,30 @@ resource "aws_ecs_task_definition" "worker" {
   family                   = var.name
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = "512"
-  memory                   = "1024"
+  cpu                      = tostring(var.cpu)
+  memory                   = tostring(var.memory)
   task_role_arn            = var.task_role_arn
   execution_role_arn       = var.execution_role_arn
+  lifecycle {
+    precondition {
+      condition = !var.native_enabled || var.desired_count == 0 || (var.native_approved &&
+        contains(keys(var.secrets), "ATLAS_TARGET_REGISTRY_JSON") &&
+      contains(keys(var.secrets), "SPRING_DATASOURCE_PASSWORD"))
+      error_message = "An active native worker requires approval and dedicated registry and database secret references."
+    }
+    precondition {
+      condition = var.native_enabled || !contains(
+      split(",", replace(lookup(var.environment, "SPRING_PROFILES_ACTIVE", ""), " ", "")), "native")
+      error_message = "Enable native mode through native_enabled and its explicit approval gate."
+    }
+  }
   container_definitions = jsonencode([{
-    name      = var.name
-    image     = var.image
-    essential = true
-    user      = "10001:10001"
+    name         = var.name
+    image        = var.image
+    essential    = true
+    user         = "10001:10001"
+    stopTimeout  = 60
+    portMappings = [{ containerPort = 8080, protocol = "tcp" }]
     environment = [for key, value in var.environment : {
       name = key, value = value
     }]

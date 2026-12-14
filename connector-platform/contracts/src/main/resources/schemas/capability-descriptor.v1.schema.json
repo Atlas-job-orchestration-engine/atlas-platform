@@ -69,6 +69,46 @@
     "nativeOperation": {
       "type": "string",
       "minLength": 1
+    },
+    "targetSchema": {
+      "type": "string",
+      "minLength": 1
+    },
+    "parameterSchema": {
+      "type": "string",
+      "minLength": 1
+    },
+    "identityModel": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reconciliation": {
+      "type": "string",
+      "minLength": 1
+    },
+    "nativeEvents": {
+      "type": "string",
+      "minLength": 1
+    },
+    "nativeValidation": {
+      "type": "string",
+      "minLength": 1
+    },
+    "providerIdempotency": {
+      "type": "string",
+      "minLength": 1
+    },
+    "agent": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evidencePolicy": {
+      "type": "string",
+      "minLength": 1
+    },
+    "safeSubmissionRetries": {
+      "type": "integer",
+      "minimum": 0
     }
   }
 }

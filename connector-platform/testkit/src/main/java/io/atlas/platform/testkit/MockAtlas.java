@@ -67,7 +67,11 @@ public final class MockAtlas implements AutoCloseable {
 
     public void send(WorkerRoute route, ObjectNode command) throws Exception {
         String key = command.path("tenantId").asText() + ":" + command.path("jobRunId").asText();
-        commands.send(new ProducerRecord<>(route.commandTopic(), key, mapper.writeValueAsString(command)))
+        send(route.commandTopic(), key, command);
+    }
+
+    public void send(String topic, String key, ObjectNode command) throws Exception {
+        commands.send(new ProducerRecord<>(topic, key, mapper.writeValueAsString(command)))
                 .get(20, TimeUnit.SECONDS);
     }
 

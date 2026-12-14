@@ -119,6 +119,11 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 512
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
     }
   },
   "required": [

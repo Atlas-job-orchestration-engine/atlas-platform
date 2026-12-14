@@ -1,0 +1,33 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-14T06:31:00Z",
+  "requestContext": {
+    "requestId": "sandbox-execution-example",
+    "functionArn": "arn:aws:lambda:us-east-1:111122223333:function:atlas-finance-async:7",
+    "condition": "Success",
+    "approximateInvokeCount": 2
+  },
+  "responseContext": {
+    "statusCode": 200,
+    "executedVersion": "7"
+  },
+  "requestPayload": {
+    "_atlas": {
+      "tenantId": "finance",
+      "jobRunId": "job-1",
+      "attemptId": "attempt-1",
+      "targetRef": "finance-lambda-async",
+      "targetVersion": 1,
+      "token": "44444444-4444-4444-8444-444444444444"
+    },
+    "parameters": {
+      "businessDate": "2026-12-14",
+      "dryRun": true
+    }
+  },
+  "responsePayload": {
+    "recordsProcessed": 3,
+    "checksPassed": true,
+    "ignoredText": "example"
+  }
+}

@@ -137,12 +137,61 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512
+        },
+        "facts": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$"
+          },
+          "additionalProperties": {
+            "type": [
+              "boolean",
+              "number",
+              "string"
+            ],
+            "pattern": "^[A-Za-z0-9_.:/+@=-]{1,128}$"
+          }
         }
       },
       "required": [
         "source",
         "reference"
       ]
+    },
+    "nativeIdentity": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "Scoped native identity",
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[0-9]{12}$"
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9-]{1,32}$"
+        },
+        "resourceScope": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^arn:[A-Za-z0-9_./:+@=-]{1,511}$"
+        },
+        "executionId": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_./:+@=-]{1,256}$"
+        }
+      },
+      "required": [
+        "accountId",
+        "region",
+        "resourceScope",
+        "executionId"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

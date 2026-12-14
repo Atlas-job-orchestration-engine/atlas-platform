@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Authorized worker target binding",
+  "type": "object",
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+    },
+    "applicationIds": {
+      "type": "array",
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1
+    },
+    "targetRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "targetVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "workerId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "routeVersion": {
+      "const": 1
+    },
+    "jobType": {
+      "type": "string",
+      "minLength": 1
+    },
+    "partition": {
+      "enum": [
+        "aws",
+        "aws-us-gov",
+        "aws-cn"
+      ]
+    },
+    "accountId": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[0-9]{12}$"
+    },
+    "region": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9-]{1,32}$"
+    },
+    "resourceArn": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^arn:[A-Za-z0-9_./:+@=-]{1,511}$"
+    },
+    "roleArn": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]+$"
+    },
+    "externalIdRef": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "pattern": "^[A-Z][A-Z0-9_]{0,127}$"
+    },
+    "configuration": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "tenantId",
+    "applicationIds",
+    "targetRef",
+    "targetVersion",
+    "workerId",
+    "routeVersion",
+    "jobType",
+    "partition",
+    "accountId",
+    "region",
+    "resourceArn",
+    "roleArn",
+    "configuration"
+  ],
+  "additionalProperties": false
+}

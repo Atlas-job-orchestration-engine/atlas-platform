@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "tenantId": "finance",
+  "applicationId": "reconciliation",
+  "targetRef": "finance-lambda-sync",
+  "targetVersion": 1,
+  "connectorType": "AWS",
+  "jobType": "LAMBDA_SYNC",
+  "integrationStrategy": "NATIVE_API",
+  "credentialRef": "approved-finance-sync-role",
+  "nativeConfig": {
+    "invokeTimeoutSeconds": 15,
+    "evidenceTimeoutSeconds": 120,
+    "resultFields": [
+      "recordsProcessed",
+      "checksPassed"
+    ],
+    "eventQueueArn": "arn:aws:sqs:us-east-1:111122223333:atlas-finance-sync-evidence-v1",
+    "functionArn": "arn:aws:lambda:us-east-1:111122223333:function:atlas-finance-sync:7"
+  },
+  "parameterSchemaRef": "lambda-sync-parameters-v1",
+  "observationPolicyRef": "lambda-sync-evidence-v1",
+  "exitCriteriaRef": "finance-checks-v1",
+  "route": {
+    "workerId": "aws-lambda-sync",
+    "routeVersion": 1
+  }
+}

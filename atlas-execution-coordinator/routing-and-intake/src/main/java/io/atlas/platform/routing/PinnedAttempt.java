@@ -16,7 +16,7 @@ public record PinnedAttempt(ExecutionCommand request, WorkerRoute route) {
     public String commandDestination(ExecutionCommand command) {
         command.validate(route, request.key());
         if (!request.attemptBinding().equals(command.attemptBinding())
-                || (command.requestsExecution() && !request.idempotencyKey().equals(command.idempotencyKey()))) {
+                || (command.idempotencyKey() != null && !request.idempotencyKey().equals(command.idempotencyKey()))) {
             throw new IllegalArgumentException("Command does not match pinned attempt");
         }
         return route.commandTopic();

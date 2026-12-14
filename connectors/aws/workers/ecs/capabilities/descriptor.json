@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "workerId": "aws-ecs",
+  "connectorType": "AWS",
+  "jobType": "ECS_RUN_TASK",
+  "routeVersion": 1,
+  "simulator": "SUPPORTED",
+  "nativeExecution": "UNVERIFIED",
+  "nativeCancellation": "UNVERIFIED",
+  "nativeOperation": "RunTask"
+}

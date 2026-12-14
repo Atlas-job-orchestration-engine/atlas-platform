@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "workerId": "aws-ec2-ssm",
+  "connectorType": "AWS",
+  "jobType": "EC2_SSM_COMMAND",
+  "routeVersion": 1,
+  "simulator": "SUPPORTED",
+  "nativeExecution": "UNVERIFIED",
+  "nativeCancellation": "UNVERIFIED",
+  "nativeOperation": "SendCommand"
+}

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "workerId": "aws-glue",
+  "connectorType": "AWS",
+  "jobType": "GLUE_ETL_JOB",
+  "routeVersion": 1,
+  "simulator": "SUPPORTED",
+  "nativeExecution": "UNVERIFIED",
+  "nativeCancellation": "UNVERIFIED",
+  "nativeOperation": "StartJobRun"
+}

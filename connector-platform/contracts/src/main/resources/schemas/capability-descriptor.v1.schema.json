@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AWS worker capability descriptor",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "workerId",
+    "connectorType",
+    "jobType",
+    "routeVersion",
+    "simulator",
+    "nativeExecution",
+    "nativeCancellation",
+    "nativeOperation"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "workerId": {
+      "enum": [
+        "aws-batch",
+        "aws-ec2-ssm",
+        "aws-lambda-sync",
+        "aws-lambda-async",
+        "aws-glue",
+        "aws-ecs"
+      ]
+    },
+    "connectorType": {
+      "const": "AWS"
+    },
+    "jobType": {
+      "enum": [
+        "AWS_BATCH_JOB",
+        "EC2_SSM_COMMAND",
+        "LAMBDA_SYNC",
+        "LAMBDA_ASYNC",
+        "GLUE_ETL_JOB",
+        "ECS_RUN_TASK"
+      ]
+    },
+    "routeVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "simulator": {
+      "enum": [
+        "SUPPORTED",
+        "UNSUPPORTED"
+      ]
+    },
+    "nativeExecution": {
+      "enum": [
+        "SUPPORTED",
+        "CONDITIONAL",
+        "UNSUPPORTED",
+        "UNVERIFIED"
+      ]
+    },
+    "nativeCancellation": {
+      "enum": [
+        "SUPPORTED",
+        "CONDITIONAL",
+        "UNSUPPORTED",
+        "UNVERIFIED"
+      ]
+    },
+    "nativeOperation": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

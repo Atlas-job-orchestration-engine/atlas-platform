@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "workerId": "aws-batch",
+  "connectorType": "AWS",
+  "jobType": "AWS_BATCH_JOB",
+  "routeVersion": 1,
+  "simulator": "SUPPORTED",
+  "nativeExecution": "UNVERIFIED",
+  "nativeCancellation": "UNVERIFIED",
+  "nativeOperation": "SubmitJob"
+}

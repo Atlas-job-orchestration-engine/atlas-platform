@@ -1,0 +1,83 @@
+name: atlas-aws-local
+services:
+  kafka:
+    image: apache/kafka:3.9.2
+    ports:
+      - "127.0.0.1:39092:39092"
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:39092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://127.0.0.1:39092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092", "--list"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+  topics:
+    image: apache/kafka:3.9.2
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/atlas/init-topics.sh"]
+    volumes:
+      - ./init-topics.sh:/atlas/init-topics.sh:ro
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: atlas_local_admin
+      POSTGRES_PASSWORD: atlas_local_admin
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./init-postgres.sql:/docker-entrypoint-initdb.d/10-atlas.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "atlas_local_admin"]
+      interval: 3s
+      timeout: 3s
+      retries: 24
+  glue:
+    build:
+      context: ../../..
+      dockerfile: connectors/aws/workers/glue/Dockerfile
+    depends_on: &worker_dependencies
+      topics:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:38081:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: local-simulator
+      ATLAS_SIMULATOR_ENABLED: "true"
+      ATLAS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ATLAS_KAFKA_GROUP_ID: atlas-local-worker-aws-glue-v1
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/atlas_glue
+      SPRING_DATASOURCE_USERNAME: atlas_glue
+      SPRING_DATASOURCE_PASSWORD: local_glue
+  batch:
+    build:
+      context: ../../..
+      dockerfile: connectors/aws/workers/batch/Dockerfile
+    depends_on: *worker_dependencies
+    ports:
+      - "127.0.0.1:38082:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: local-simulator
+      ATLAS_SIMULATOR_ENABLED: "true"
+      ATLAS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ATLAS_KAFKA_GROUP_ID: atlas-local-worker-aws-batch-v1
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/atlas_batch
+      SPRING_DATASOURCE_USERNAME: atlas_batch
+      SPRING_DATASOURCE_PASSWORD: local_batch
+
+volumes:
+  postgres-data:

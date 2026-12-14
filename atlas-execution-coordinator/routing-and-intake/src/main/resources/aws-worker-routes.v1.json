@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "routes": [
+    {
+      "workerId": "aws-batch",
+      "jobType": "AWS_BATCH_JOB",
+      "routeVersion": 1,
+      "commandTopic": "atlas.execution.command.aws.batch.v1",
+      "observationTopic": "atlas.execution.observed.aws.batch.v1",
+      "consumerGroup": "atlas-worker-aws-batch-v1",
+      "enabledForNativeAttempts": false
+    },
+    {
+      "workerId": "aws-ec2-ssm",
+      "jobType": "EC2_SSM_COMMAND",
+      "routeVersion": 1,
+      "commandTopic": "atlas.execution.command.aws.ec2-ssm.v1",
+      "observationTopic": "atlas.execution.observed.aws.ec2-ssm.v1",
+      "consumerGroup": "atlas-worker-aws-ec2-ssm-v1",
+      "enabledForNativeAttempts": false
+    },
+    {
+      "workerId": "aws-lambda-sync",
+      "jobType": "LAMBDA_SYNC",
+      "routeVersion": 1,
+      "commandTopic": "atlas.execution.command.aws.lambda-sync.v1",
+      "observationTopic": "atlas.execution.observed.aws.lambda-sync.v1",
+      "consumerGroup": "atlas-worker-aws-lambda-sync-v1",
+      "enabledForNativeAttempts": false
+    },
+    {
+      "workerId": "aws-lambda-async",
+      "jobType": "LAMBDA_ASYNC",
+      "routeVersion": 1,
+      "commandTopic": "atlas.execution.command.aws.lambda-async.v1",
+      "observationTopic": "atlas.execution.observed.aws.lambda-async.v1",
+      "consumerGroup": "atlas-worker-aws-lambda-async-v1",
+      "enabledForNativeAttempts": false
+    },
+    {
+      "workerId": "aws-glue",
+      "jobType": "GLUE_ETL_JOB",
+      "routeVersion": 1,
+      "commandTopic": "atlas.execution.command.aws.glue.v1",
+      "observationTopic": "atlas.execution.observed.aws.glue.v1",
+      "consumerGroup": "atlas-worker-aws-glue-v1",
+      "enabledForNativeAttempts": false
+    },
+    {
+      "workerId": "aws-ecs",
+      "jobType": "ECS_RUN_TASK",
+      "routeVersion": 1,
+      "commandTopic": "atlas.execution.command.aws.ecs.v1",
+      "observationTopic": "atlas.execution.observed.aws.ecs.v1",
+      "consumerGroup": "atlas-worker-aws-ecs-v1",
+      "enabledForNativeAttempts": false
+    }
+  ]
+}

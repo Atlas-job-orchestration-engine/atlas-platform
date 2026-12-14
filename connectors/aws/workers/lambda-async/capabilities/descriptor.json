@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "workerId": "aws-lambda-async",
+  "connectorType": "AWS",
+  "jobType": "LAMBDA_ASYNC",
+  "routeVersion": 1,
+  "simulator": "SUPPORTED",
+  "nativeExecution": "UNVERIFIED",
+  "nativeCancellation": "UNVERIFIED",
+  "nativeOperation": "Invoke (Event)"
+}

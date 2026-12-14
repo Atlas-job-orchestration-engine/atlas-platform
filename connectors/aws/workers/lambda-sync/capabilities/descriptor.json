@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "workerId": "aws-lambda-sync",
+  "connectorType": "AWS",
+  "jobType": "LAMBDA_SYNC",
+  "routeVersion": 1,
+  "simulator": "SUPPORTED",
+  "nativeExecution": "UNVERIFIED",
+  "nativeCancellation": "UNVERIFIED",
+  "nativeOperation": "Invoke (RequestResponse)"
+}

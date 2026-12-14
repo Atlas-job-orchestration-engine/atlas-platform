@@ -1,6 +1,10 @@
 package io.atlas.platform.runtime;
 
+import io.atlas.platform.contracts.NativeAdapter;
 import io.atlas.platform.contracts.NativeExecutionAdapter;
+import io.atlas.platform.contracts.ExecutionObservation.Evidence;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.ObjectProvider;
 import io.atlas.platform.contracts.NativeObservationAdapter;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -15,26 +19,73 @@ final class WorkerTasks {
     private final WorkerLedger ledger;
     private final NativeExecutionAdapter execution;
     private final NativeObservationAdapter observation;
+    private final NativeAdapter<?> nativeAdapter;
     private final KafkaTemplate<String, String> kafka;
 
-    WorkerTasks(WorkerLedger ledger, NativeExecutionAdapter execution, NativeObservationAdapter observation,
+    WorkerTasks(WorkerLedger ledger, ObjectProvider<NativeExecutionAdapter> execution,
+            ObjectProvider<NativeObservationAdapter> observation, ObjectProvider<NativeAdapter<?>> nativeAdapter,
             KafkaTemplate<String, String> kafka) {
         this.ledger = ledger;
-        this.execution = execution;
-        this.observation = observation;
+        this.execution = execution.getIfAvailable();
+        this.observation = observation.getIfAvailable();
+        this.nativeAdapter = nativeAdapter.getIfAvailable();
         this.kafka = kafka;
     }
 
     @Scheduled(fixedDelay = 200)
     void advance() {
-        ledger.claim().ifPresent(attempt -> {
-            if ("PENDING".equals(attempt.state())) {
-                ledger.recordSubmission(attempt, execution.submit(attempt.command()));
-            } else {
+        ledger.claim(nativeAdapter != null, true).ifPresent(attempt -> {
+            if (!"PENDING".equals(attempt.state())) {
                 ledger.recordObservation(attempt, observation.observe(
                         attempt.command(), attempt.nativeId(), attempt.state(), attempt.cancelRequested()));
+            } else if (ledger.beginSubmission(attempt)) {
+                if (nativeAdapter == null) {
+                    ledger.recordSubmission(attempt, execution.submit(attempt.command()));
+                } else {
+                    submitNative(nativeAdapter, attempt);
+                }
             }
         });
+    }
+
+    private <P> void submitNative(NativeAdapter<P> adapter, WorkerLedger.Attempt attempt) {
+        var receipt = providerCall(() -> adapter.submit(resolve(adapter, attempt)), new NativeAdapter.Receipt(
+                NativeExecutionAdapter.Disposition.UNCERTAIN, null, null,
+                new Evidence("WORKER_LEDGER", "NATIVE_SUBMIT_RESULT_UNAVAILABLE"), null));
+        ledger.recordNativeSubmission(attempt, receipt);
+    }
+
+    @Scheduled(fixedDelay = 250)
+    void observeNative() {
+        if (nativeAdapter != null) {
+            ledger.claim(true, false).ifPresent(attempt -> observeNative(nativeAdapter, attempt));
+        }
+    }
+
+    private <P> void observeNative(NativeAdapter<P> adapter, WorkerLedger.Attempt attempt) {
+        var result = providerCall(() -> {
+            var resolved = resolve(adapter, attempt);
+            if (attempt.control() != null) {
+                return "CANCEL".equals(attempt.control().action()) ? adapter.cancel(resolved) : adapter.reconcile(resolved);
+            }
+            return "UNKNOWN".equals(attempt.state()) ? adapter.reconcile(resolved) : adapter.observe(resolved);
+        }, NativeAdapter.Outcome.unavailable());
+        ledger.recordNativeOutcome(attempt, result, attempt.control() != null);
+    }
+
+    private <P> NativeAdapter.Attempt<P> resolve(NativeAdapter<P> adapter, WorkerLedger.Attempt attempt) {
+        return new NativeAdapter.Attempt<>(attempt.command(), attempt.target(),
+                adapter.parameters(attempt.target(), attempt.command().parameters()), attempt.correlationToken(),
+                attempt.dispatchedAt(), attempt.identity(), attempt.state());
+    }
+
+    private <T> T providerCall(Supplier<T> operation, T unavailable) {
+        try {
+            return java.util.Objects.requireNonNull(operation.get());
+        } catch (RuntimeException error) {
+            LOG.warn("Native adapter operation unavailable ({})", error.getClass().getSimpleName());
+            return unavailable;
+        }
     }
 
     @Scheduled(fixedDelay = 200)

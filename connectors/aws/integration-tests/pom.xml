@@ -12,6 +12,18 @@
     <dependencies>
         <dependency>
             <groupId>io.atlas.platform</groupId>
+            <artifactId>atlas-routing-and-intake</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.atlas.platform</groupId>
+            <artifactId>atlas-connector-worker-runtime</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.atlas.platform</groupId>
             <artifactId>atlas-connector-testkit</artifactId>
             <version>${project.version}</version>
         </dependency>

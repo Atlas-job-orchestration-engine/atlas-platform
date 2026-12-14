@@ -18,6 +18,7 @@
         <module>atlas-execution-coordinator/routing-and-intake</module>
         <module>connectors/aws/common/auth</module>
         <module>connectors/aws/common/event-support</module>
+        <module>connectors/aws/common/lambda</module>
         <module>connectors/aws/workers/batch</module>
         <module>connectors/aws/workers/ec2-ssm</module>
         <module>connectors/aws/workers/lambda-sync</module>

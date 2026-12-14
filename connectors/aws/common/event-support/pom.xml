@@ -12,6 +12,16 @@
     <dependencies>
         <dependency>
             <groupId>io.atlas.platform</groupId>
+            <artifactId>atlas-aws-auth</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.atlas.platform</groupId>
+            <artifactId>atlas-connector-worker-runtime</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.atlas.platform</groupId>
             <artifactId>atlas-connector-contracts</artifactId>
             <version>${project.version}</version>
         </dependency>

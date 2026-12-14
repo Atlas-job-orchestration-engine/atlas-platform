@@ -48,3 +48,23 @@ variable "secrets" {
   type    = map(string)
   default = {}
 }
+
+variable "cpu" {
+  type    = number
+  default = 512
+}
+
+variable "memory" {
+  type    = number
+  default = 1024
+}
+
+variable "native_enabled" {
+  type    = bool
+  default = false
+}
+
+variable "native_approved" {
+  type    = bool
+  default = false
+}

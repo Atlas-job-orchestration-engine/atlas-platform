@@ -1,10 +1,12 @@
 package io.atlas.platform.contracts;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.List;
 import java.util.regex.Pattern;
 
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record ExecutionCommand(
         int schemaVersion, String eventId, String eventType, Instant occurredAt,
         String tenantId, String applicationId, String workflowRunId, String nodeId,
@@ -39,6 +41,9 @@ public record ExecutionCommand(
             }
         } else if (CONTROL.equals(eventType)) {
             require(controlRequestId);
+            if (idempotencyKey != null) {
+                require(idempotencyKey);
+            }
             if (!"CANCEL".equals(controlAction) && !"RECONCILE".equals(controlAction)) {
                 throw new IllegalArgumentException("UNSUPPORTED_CONTROL");
             }

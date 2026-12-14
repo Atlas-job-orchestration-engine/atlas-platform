@@ -30,13 +30,13 @@
         </dependency>
         <dependency>
             <groupId>io.atlas.platform</groupId>
-            <artifactId>atlas-aws-auth</artifactId>
+            <artifactId>atlas-aws-lambda-common</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.atlas.platform</groupId>
-            <artifactId>atlas-aws-event-support</artifactId>
-            <version>${project.version}</version>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "targets": [
+    {
+      "tenantId": "finance",
+      "applicationIds": [
+        "reconciliation"
+      ],
+      "targetRef": "finance-lambda-sync",
+      "targetVersion": 1,
+      "workerId": "aws-lambda-sync",
+      "routeVersion": 1,
+      "jobType": "LAMBDA_SYNC",
+      "partition": "aws",
+      "accountId": "111122223333",
+      "region": "us-east-1",
+      "resourceArn": "arn:aws:lambda:us-east-1:111122223333:function:atlas-finance-sync:7",
+      "roleArn": "arn:aws:iam::111122223333:role/atlas-finance-sync",
+      "configuration": {
+        "invokeTimeoutSeconds": 15,
+        "evidenceTimeoutSeconds": 120,
+        "resultFields": [
+          "recordsProcessed",
+          "checksPassed"
+        ],
+        "eventQueueArn": "arn:aws:sqs:us-east-1:111122223333:atlas-finance-sync-evidence-v1"
+      }
+    }
+  ]
+}

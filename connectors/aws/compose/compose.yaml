@@ -33,6 +33,8 @@ services:
       - ./init-topics.sh:/atlas/init-topics.sh:ro
   postgres:
     image: postgres:17
+    ports:
+      - "127.0.0.1:45432:5432"
     environment:
       POSTGRES_USER: atlas_local_admin
       POSTGRES_PASSWORD: atlas_local_admin
@@ -59,7 +61,7 @@ services:
       SPRING_PROFILES_ACTIVE: local-simulator
       ATLAS_SIMULATOR_ENABLED: "true"
       ATLAS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      ATLAS_KAFKA_GROUP_ID: atlas-local-worker-aws-glue-v1
+      ATLAS_KAFKA_GROUP_ID: local-atlas-worker-aws-glue-v1
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/atlas_glue
       SPRING_DATASOURCE_USERNAME: atlas_glue
       SPRING_DATASOURCE_PASSWORD: local_glue
@@ -74,10 +76,44 @@ services:
       SPRING_PROFILES_ACTIVE: local-simulator
       ATLAS_SIMULATOR_ENABLED: "true"
       ATLAS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      ATLAS_KAFKA_GROUP_ID: atlas-local-worker-aws-batch-v1
+      ATLAS_KAFKA_GROUP_ID: local-atlas-worker-aws-batch-v1
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/atlas_batch
       SPRING_DATASOURCE_USERNAME: atlas_batch
       SPRING_DATASOURCE_PASSWORD: local_batch
+
+  lambda-sync:
+    profiles: [lambda-simulators]
+    build:
+      context: ../../..
+      dockerfile: connectors/aws/workers/lambda-sync/Dockerfile
+    depends_on: *worker_dependencies
+    ports:
+      - "127.0.0.1:38083:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: local-simulator
+      ATLAS_SIMULATOR_ENABLED: "true"
+      ATLAS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ATLAS_KAFKA_GROUP_ID: local-atlas-worker-aws-lambda-sync-v1
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/atlas_lambda_sync
+      SPRING_DATASOURCE_USERNAME: atlas_lambda_sync
+      SPRING_DATASOURCE_PASSWORD: local_lambda_sync
+
+  lambda-async:
+    profiles: [lambda-simulators]
+    build:
+      context: ../../..
+      dockerfile: connectors/aws/workers/lambda-async/Dockerfile
+    depends_on: *worker_dependencies
+    ports:
+      - "127.0.0.1:38084:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: local-simulator
+      ATLAS_SIMULATOR_ENABLED: "true"
+      ATLAS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ATLAS_KAFKA_GROUP_ID: local-atlas-worker-aws-lambda-async-v1
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/atlas_lambda_async
+      SPRING_DATASOURCE_USERNAME: atlas_lambda_async
+      SPRING_DATASOURCE_PASSWORD: local_lambda_async
 
 volumes:
   postgres-data:

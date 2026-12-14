@@ -5,7 +5,17 @@
   "jobType": "LAMBDA_SYNC",
   "routeVersion": 1,
   "simulator": "SUPPORTED",
-  "nativeExecution": "UNVERIFIED",
-  "nativeCancellation": "UNVERIFIED",
-  "nativeOperation": "Invoke (RequestResponse)"
+  "nativeExecution": "CONDITIONAL",
+  "nativeCancellation": "UNSUPPORTED",
+  "nativeOperation": "Invoke (RequestResponse)",
+  "targetSchema": "../schemas/target-config.v1.schema.json",
+  "parameterSchema": "../schemas/parameters.v1.schema.json",
+  "identityModel": "account + region + exact published function version ARN + worker-generated attempt token",
+  "reconciliation": "Optional approved application execution ledger via dedicated queue",
+  "nativeEvents": "CONDITIONAL",
+  "nativeValidation": "UNVERIFIED",
+  "providerIdempotency": "UNSUPPORTED",
+  "agent": "UNSUPPORTED",
+  "evidencePolicy": "Allowlisted boolean and numeric result facts with AWS request provenance",
+  "safeSubmissionRetries": 0
 }

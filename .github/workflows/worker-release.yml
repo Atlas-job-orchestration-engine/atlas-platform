@@ -72,3 +72,7 @@ jobs:
             -f "connectors/aws/workers/$WORKER/Dockerfile" -t "$IMAGE" .
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE"
+          docker buildx imagetools inspect "$IMAGE" | tee /tmp/atlas-worker-image-inspect.txt
+          digest="$(awk '/^Digest:/ { print $2; exit }' /tmp/atlas-worker-image-inspect.txt)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'Worker image digest: `%s@%s`\n' "${IMAGE%:*}" "$digest" >> "$GITHUB_STEP_SUMMARY"

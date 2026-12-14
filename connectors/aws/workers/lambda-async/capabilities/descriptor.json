@@ -5,7 +5,17 @@
   "jobType": "LAMBDA_ASYNC",
   "routeVersion": 1,
   "simulator": "SUPPORTED",
-  "nativeExecution": "UNVERIFIED",
-  "nativeCancellation": "UNVERIFIED",
-  "nativeOperation": "Invoke (Event)"
+  "nativeExecution": "CONDITIONAL",
+  "nativeCancellation": "UNSUPPORTED",
+  "nativeOperation": "Invoke (Event)",
+  "targetSchema": "../schemas/target-config.v1.schema.json",
+  "parameterSchema": "../schemas/parameters.v1.schema.json",
+  "identityModel": "account + region + exact published function version ARN + worker-generated attempt token",
+  "reconciliation": "Verified dedicated Lambda destination queue",
+  "nativeEvents": "REQUIRED",
+  "nativeValidation": "UNVERIFIED",
+  "providerIdempotency": "UNSUPPORTED",
+  "agent": "UNSUPPORTED",
+  "evidencePolicy": "Allowlisted boolean and numeric result facts with AWS request provenance",
+  "safeSubmissionRetries": 0
 }

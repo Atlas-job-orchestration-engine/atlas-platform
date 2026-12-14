@@ -1,6 +1,6 @@
 # AWS route inventory
 
-All routes use `connectorType=AWS`, `routeVersion=1` and partition key `tenantId:jobRunId`. Each `atlas-worker-aws-…-v1` group is further isolated by environment. [Machine-readable catalog](../../../atlas-execution-coordinator/routing-and-intake/src/main/resources/aws-worker-routes.v1.json)
+All routes use `connectorType=AWS`, `routeVersion=1` and partition key `tenantId:jobRunId`. Each `atlas-worker-aws-…-v1` group is further isolated by environment. [Machine-readable catalog](../../../connector-platform/contracts/src/main/resources/aws-worker-routes.v1.json)
 
 | Worker | Job type | Command topic | Observation topic | Base consumer group |
 | --- | --- | --- | --- | --- |

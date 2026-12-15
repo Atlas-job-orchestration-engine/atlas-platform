@@ -5,7 +5,17 @@
   "jobType": "AWS_BATCH_JOB",
   "routeVersion": 1,
   "simulator": "SUPPORTED",
-  "nativeExecution": "UNVERIFIED",
-  "nativeCancellation": "UNVERIFIED",
-  "nativeOperation": "SubmitJob"
+  "nativeExecution": "CONDITIONAL",
+  "nativeCancellation": "CONDITIONAL",
+  "nativeOperation": "SubmitJob",
+  "targetSchema": "../schemas/target-config.v1.schema.json",
+  "parameterSchema": "../schemas/parameters.v1.schema.json",
+  "identityModel": "account + region + queue ARN + revision + job ID",
+  "reconciliation": "DescribeJobs by persisted ID only",
+  "nativeEvents": "UNSUPPORTED",
+  "nativeValidation": "PARTIAL",
+  "providerIdempotency": "UNSUPPORTED",
+  "agent": "UNSUPPORTED",
+  "evidencePolicy": "Scoped job status, native attempt counts, exit codes and epoch milliseconds",
+  "safeSubmissionRetries": 0
 }

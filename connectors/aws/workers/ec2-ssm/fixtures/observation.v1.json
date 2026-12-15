@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "tenantId": "finance",
+  "applicationId": "reconciliation",
+  "workflowRunId": "workflow-1",
+  "nodeId": "transform",
+  "jobRunId": "job-1",
+  "attemptId": "attempt-1",
+  "connectorType": "AWS",
+  "targetRef": "finance-ec2-ssm",
+  "targetVersion": 1,
+  "correlationId": "correlation-1",
+  "eventId": "33333333-3333-4333-8333-333333333333",
+  "eventType": "EXECUTION_OBSERVED",
+  "occurredAt": "2026-12-14T06:31:00Z",
+  "workerId": "aws-ec2-ssm",
+  "routeVersion": 1,
+  "causationId": "11111111-1111-4111-8111-111111111111",
+  "observationKind": "NATIVE_TERMINAL",
+  "executionStatus": "SUCCEEDED",
+  "nativeExecutionId": "44444444-4444-4444-8444-444444444444",
+  "nativeStatus": "Success",
+  "observedAt": "2026-12-14T06:31:00Z",
+  "observationSequence": 4,
+  "evidence": {
+    "source": "AWS_SSM_GET_COMMAND_INVOCATION",
+    "reference": "44444444-4444-4444-8444-444444444444",
+    "facts": {
+      "documentVersion": "1",
+      "plugin": "aws:runShellScript",
+      "responseCode": 0
+    }
+  },
+  "nativeIdentity": {
+    "accountId": "111122223333",
+    "region": "us-east-1",
+    "resourceScope": "arn:aws:ec2:us-east-1:111122223333:instance/i-0123456789abcdef0",
+    "executionId": "44444444-4444-4444-8444-444444444444"
+  }
+}

@@ -50,7 +50,8 @@ public final class SqsEventPoller {
         queues = List.copyOf(configured);
     }
 
-    @Scheduled(fixedDelayString = "${atlas.native.event-poll-delay-ms:500}")
+    @Scheduled(fixedDelayString = "${atlas.native.event-poll-delay-ms:500}",
+            initialDelayString = "${atlas.native.event-initial-delay-ms:0}")
     public void poll() {
         if (queues.isEmpty()) {
             return;
@@ -70,6 +71,7 @@ public final class SqsEventPoller {
         var credentials = clients.credentials(target, queue.policy());
         var received = mapper.createObjectNode().put("QueueUrl", queue.url())
                 .put("MaxNumberOfMessages", 4).put("WaitTimeSeconds", 1).put("VisibilityTimeout", 45);
+        received.putArray("MessageSystemAttributeNames").add("ApproximateReceiveCount");
         var result = transport.post("sqs", target.region(), queue.endpoint(), headers("ReceiveMessage"),
                 mapper.writeValueAsBytes(received), credentials, Duration.ofSeconds(5), 4 * MAX_BODY + 65_536);
         if (result.status() != 200 || result.truncated()) {
@@ -85,7 +87,13 @@ public final class SqsEventPoller {
             if (handle == null || handle.isBlank()) {
                 continue;
             }
-            accept(queue, body);
+            try {
+                accept(queue, body);
+            } catch (EventBridgeDecoder.RetryDelivery pending) {
+                // Leave the message on SQS if it raced the receipt commit or plugin evidence.
+                if (message.path("Attributes").path("ApproximateReceiveCount").asInt(5) < 5) continue;
+                ingress.reject(queue.arn(), ContractJson.digest(body));
+            }
             entries.addObject().put("Id", Integer.toString(index++)).put("ReceiptHandle", handle);
         }
         if (!entries.isEmpty()) {

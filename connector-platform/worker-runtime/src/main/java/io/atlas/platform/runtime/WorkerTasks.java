@@ -58,7 +58,8 @@ final class WorkerTasks {
     @Scheduled(fixedDelay = 250)
     void observeNative() {
         if (nativeAdapter != null) {
-            ledger.claim(true, false).ifPresent(attempt -> observeNative(nativeAdapter, attempt));
+            ledger.claim(true, false, nativeAdapter.eventDriven())
+                    .ifPresent(attempt -> observeNative(nativeAdapter, attempt));
         }
     }
 
@@ -68,6 +69,9 @@ final class WorkerTasks {
             if (attempt.control() != null) {
                 return "CANCEL".equals(attempt.control().action()) ? adapter.cancel(resolved) : adapter.reconcile(resolved);
             }
+            // Buffered notifications have already been consumed in claim(). A silent event
+            // source can only establish uncertainty, never authorize a status API call.
+            if (adapter.eventDriven()) return NativeAdapter.Outcome.unavailable();
             return "UNKNOWN".equals(attempt.state()) ? adapter.reconcile(resolved) : adapter.observe(resolved);
         }, NativeAdapter.Outcome.unavailable());
         ledger.recordNativeOutcome(attempt, result, attempt.control() != null);

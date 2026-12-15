@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "targets": [
+    {
+      "tenantId": "finance",
+      "applicationIds": [
+        "reconciliation"
+      ],
+      "targetRef": "finance-batch",
+      "targetVersion": 1,
+      "workerId": "aws-batch",
+      "routeVersion": 1,
+      "jobType": "AWS_BATCH_JOB",
+      "partition": "aws",
+      "accountId": "111122223333",
+      "region": "us-east-1",
+      "resourceArn": "arn:aws:batch:us-east-1:111122223333:job-queue/finance",
+      "roleArn": "arn:aws:iam::111122223333:role/atlas-batch",
+      "configuration": {
+        "jobDefinitionArn": "arn:aws:batch:us-east-1:111122223333:job-definition/report:1",
+        "computeEnvironmentArn": "arn:aws:batch:us-east-1:111122223333:compute-environment/finance",
+        "eventQueueArn": "arn:aws:sqs:us-east-1:111122223333:atlas-m3-batch-events-v1"
+      }
+    }
+  ]
+}

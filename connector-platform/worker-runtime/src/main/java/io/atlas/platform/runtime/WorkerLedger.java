@@ -152,6 +152,10 @@ final class WorkerLedger {
     }
 
     Optional<Attempt> claim(boolean nativeMode, boolean dispatch) {
+        return claim(nativeMode, dispatch, false);
+    }
+
+    Optional<Attempt> claim(boolean nativeMode, boolean dispatch, boolean eventDriven) {
         return transaction.execute(status -> {
             String candidates = !nativeMode ? """
                     state IN ('PENDING', 'DISPATCHING', 'SUBMITTED', 'RUNNING')
@@ -162,6 +166,18 @@ final class WorkerLedger {
                         SELECT 1 FROM control_inbox c WHERE c.binding = a.binding AND c.processed_at IS NULL))
                     AND state NOT IN ('PENDING', 'DISPATCHING')
                     """;
+            if (eventDriven) {
+                candidates = """
+                        state NOT IN ('PENDING', 'DISPATCHING') AND (
+                            EXISTS (SELECT 1 FROM native_event_inbox e
+                                    WHERE e.attempt_id = a.id AND e.processed_at IS NULL)
+                            OR EXISTS (SELECT 1 FROM control_inbox c
+                                       WHERE c.binding = a.binding AND c.processed_at IS NULL
+                                         AND (c.idempotency_key IS NULL OR c.idempotency_key = a.idempotency_key))
+                            OR (state IN ('SUBMITTED', 'RUNNING')
+                                AND COALESCE(last_evidence_at, dispatched_at) < now() - interval '30 minutes'))
+                        """;
+            }
             var rows = jdbc.query("""
                     SELECT id, command_json, state, native_id, sequence, fence, binding, target_json,
                            correlation_token, native_identity_json, dispatched_at
@@ -324,6 +340,24 @@ final class WorkerLedger {
             case "SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT" -> true;
             default -> false;
         };
+    }
+
+    Optional<NativeEventLookup.Binding> findEventBinding(AuthorizedTarget target, String nativeId) {
+        var matches = jdbc.query("""
+                SELECT command_json, target_json, correlation_token, native_identity_json
+                FROM attempt_intent WHERE native_id = ? AND native_identity_json IS NOT NULL
+                LIMIT 2
+                """, (row, index) -> new NativeEventLookup.Binding(
+                        decode(row.getString(1), ExecutionCommand.class),
+                        decode(row.getString(2), AuthorizedTarget.class), row.getString(3),
+                        decode(row.getString(4), ScopedNativeIdentity.class)), nativeId);
+        if (matches.isEmpty()) return Optional.empty();
+        var binding = matches.getFirst();
+        if (matches.size() != 1 || !binding.target().equals(target) || !target.contains(binding.identity())
+                || !nativeId.equals(binding.identity().executionId())) {
+            throw new IllegalArgumentException("AMBIGUOUS_OR_MISMATCHED_EVENT_BINDING");
+        }
+        return Optional.of(binding);
     }
 
     NativeEventIngress.Decision stageEvent(AuthorizedTarget target, String source, NativeEvent event) {

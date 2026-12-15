@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "targets": [
+    {
+      "tenantId": "finance",
+      "applicationIds": [
+        "reconciliation"
+      ],
+      "targetRef": "finance-ec2-ssm",
+      "targetVersion": 1,
+      "workerId": "aws-ec2-ssm",
+      "routeVersion": 1,
+      "jobType": "EC2_SSM_COMMAND",
+      "partition": "aws",
+      "accountId": "111122223333",
+      "region": "us-east-1",
+      "resourceArn": "arn:aws:ec2:us-east-1:111122223333:instance/i-0123456789abcdef0",
+      "roleArn": "arn:aws:iam::111122223333:role/atlas-ec2-ssm",
+      "configuration": {
+        "documentName": "AWS-RunShellScript",
+        "documentVersion": "1",
+        "pluginName": "aws:runShellScript",
+        "template": "sleep-15",
+        "eventQueueArn": "arn:aws:sqs:us-east-1:111122223333:atlas-m3-ec2-ssm-events-v1"
+      }
+    }
+  ]
+}

@@ -15,6 +15,11 @@ public interface NativeAdapter<P> {
 
     Receipt submit(Attempt<P> attempt);
 
+    /** Event-driven workers read provider status only on a notification or explicit control. */
+    default boolean eventDriven() {
+        return false;
+    }
+
     default Outcome observe(Attempt<P> attempt) {
         return Outcome.unsupported();
     }

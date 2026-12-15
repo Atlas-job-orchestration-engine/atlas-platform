@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "tenantId": "finance",
+  "applicationId": "reconciliation",
+  "targetRef": "finance-batch",
+  "targetVersion": 1,
+  "connectorType": "AWS",
+  "jobType": "AWS_BATCH_JOB",
+  "integrationStrategy": "NATIVE_API",
+  "credentialRef": "approved-batch-role",
+  "nativeConfig": {
+    "resourceArn": "arn:aws:batch:us-east-1:111122223333:job-queue/finance",
+    "jobDefinitionArn": "arn:aws:batch:us-east-1:111122223333:job-definition/report:1",
+    "computeEnvironmentArn": "arn:aws:batch:us-east-1:111122223333:compute-environment/finance",
+    "eventQueueArn": "arn:aws:sqs:us-east-1:111122223333:atlas-m3-batch-events-v1"
+  },
+  "parameterSchemaRef": "batch-parameters-v1",
+  "observationPolicyRef": "batch-evidence-v1",
+  "exitCriteriaRef": "finance-checks-v1",
+  "route": {
+    "workerId": "aws-batch",
+    "routeVersion": 1
+  }
+}

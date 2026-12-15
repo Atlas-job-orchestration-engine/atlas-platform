@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "jobDefinitionArn",
+    "computeEnvironmentArn",
+    "eventQueueArn"
+  ],
+  "properties": {
+    "jobDefinitionArn": {
+      "type": "string",
+      "pattern": "^arn:(aws|aws-cn|aws-us-gov):batch:[a-z0-9-]+:[0-9]{12}:job-definition/[A-Za-z0-9_][A-Za-z0-9_-]{0,127}:[1-9][0-9]{0,8}$"
+    },
+    "computeEnvironmentArn": {
+      "type": "string",
+      "pattern": "^arn:(aws|aws-cn|aws-us-gov):batch:[a-z0-9-]+:[0-9]{12}:compute-environment/[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$"
+    },
+    "eventQueueArn": {
+      "type": "string",
+      "pattern": "^arn:(aws|aws-cn|aws-us-gov):sqs:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]{1,80}$"
+    }
+  }
+}

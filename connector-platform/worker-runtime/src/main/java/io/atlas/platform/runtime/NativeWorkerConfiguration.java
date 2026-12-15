@@ -14,6 +14,11 @@ import org.springframework.context.annotation.Profile;
 @Profile("native")
 class NativeWorkerConfiguration {
     @Bean
+    NativeEventLookup nativeEventLookup(WorkerLedger ledger) {
+        return ledger::findEventBinding;
+    }
+
+    @Bean
     TargetRegistry targetRegistry(@Value("${atlas.native.registry-file:}") String path,
             @Value("${atlas.native.registry-json:}") String json, WorkerRoute route, NativeAdapter<?> adapter)
             throws IOException {

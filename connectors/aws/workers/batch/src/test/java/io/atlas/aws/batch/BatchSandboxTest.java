@@ -31,6 +31,8 @@ class BatchSandboxTest {
             var jobs = new java.util.LinkedHashMap<String, Fixture>();
             for (String mode : java.util.List.of("queue", "complete", "active")) {
                 Fixture f = new Fixture();
+                ((ObjectNode) f.binding.path("configuration")).put("eventQueueArn",
+                        "arn:aws:sqs:" + region + ":" + account + ":atlas-m3-batch-events-v1");
                 f.binding.put("accountId", account).put("region", region)
                         .put("roleArn", "arn:aws:iam::" + account + ":role/fixture-unused")
                         .put("resourceArn", scope + "job-queue/atlas-batch-queue");

@@ -2,6 +2,14 @@
 
 Member 3 · 2026-12-15 · ap-southeast-2 · worker 0.1.0-SNAPSHOT · AWS route v1 · target v1 · shared checkout 6cc53f5. STS confirmed the authorized default CLI caller. IDs are shown as prefixes only. The target was one approved EC2 managed node using AWS-RunShellScript version 1 and plugin aws:runShellScript. [Run instructions](README.md).
 
+## Live notifications on 2026-12-15
+
+The [Kafka round trip](../../integration-tests/member-3.md#live-eventbridge-verification) passed on the integration checkout. The native worker assumed AtlasSSMWorkerRole and submitted a single command (`17d0facf`). Kafka received SUBMITTING, SUBMITTED, RUNNING and SUCCEEDED. Invocation notifications `3f1cd68d` and `7aa1506d` supplied the last two observations via the encrypted queue. The terminal notification triggered a GetCommandInvocation check for the registered node, document version 1 and plugin response code 0. The test matched the terminal event ID to the processed PostgreSQL inbox entry for the configured queue and verified that the stored scoped identity matched the submission receipt and terminal Kafka observation.
+
+The earlier direct tests below document the original baseline. This notification run covered successful completion only. Cancellation and timeout delivery through EventBridge still need separate live tests.
+
+## Earlier native checks
+
 | Case | Attempt / command prefixes | Invocation evidence | Result |
 | --- | --- | --- | --- |
 | Supplied invocation | Prior test / cf97136b | GetCommandInvocation confirmed Success, code 0, 120009 ms | Pass |

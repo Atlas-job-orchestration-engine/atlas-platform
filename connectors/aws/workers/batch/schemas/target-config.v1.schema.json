@@ -4,7 +4,8 @@
   "additionalProperties": false,
   "required": [
     "jobDefinitionArn",
-    "computeEnvironmentArn"
+    "computeEnvironmentArn",
+    "eventQueueArn"
   ],
   "properties": {
     "jobDefinitionArn": {
@@ -14,6 +15,10 @@
     "computeEnvironmentArn": {
       "type": "string",
       "pattern": "^arn:(aws|aws-cn|aws-us-gov):batch:[a-z0-9-]+:[0-9]{12}:compute-environment/[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$"
+    },
+    "eventQueueArn": {
+      "type": "string",
+      "pattern": "^arn:(aws|aws-cn|aws-us-gov):sqs:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]{1,80}$"
     }
   }
 }

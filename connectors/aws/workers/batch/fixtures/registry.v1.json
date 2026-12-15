@@ -18,7 +18,8 @@
       "roleArn": "arn:aws:iam::111122223333:role/atlas-batch",
       "configuration": {
         "jobDefinitionArn": "arn:aws:batch:us-east-1:111122223333:job-definition/report:1",
-        "computeEnvironmentArn": "arn:aws:batch:us-east-1:111122223333:compute-environment/finance"
+        "computeEnvironmentArn": "arn:aws:batch:us-east-1:111122223333:compute-environment/finance",
+        "eventQueueArn": "arn:aws:sqs:us-east-1:111122223333:atlas-m3-batch-events-v1"
       }
     }
   ]

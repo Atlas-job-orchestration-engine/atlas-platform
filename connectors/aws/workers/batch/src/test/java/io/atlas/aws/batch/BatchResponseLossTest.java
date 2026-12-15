@@ -29,6 +29,8 @@ class BatchResponseLossTest {
             assertEquals("arn:aws:iam::" + account + ":user/local_cli", sts.getCallerIdentity().arn());
             String region = "ap-southeast-2";
             var f = new Fixture();
+            ((ObjectNode) f.binding.path("configuration")).put("eventQueueArn",
+                    "arn:aws:sqs:" + region + ":" + account + ":atlas-m3-batch-events-v1");
             f.binding.put("accountId", account).put("region", region)
                     .put("roleArn", "arn:aws:iam::" + account + ":role/fixture-unused");
             String scope = "arn:aws:batch:" + region + ":" + account + ":";
@@ -71,7 +73,7 @@ class BatchResponseLossTest {
                 NativeAdapter.Outcome observed;
                 do {
                     Thread.sleep(4000);
-                    observed = observer.observe(f.attempt(lost.id));
+                    observed = observer.reconcile(f.attempt(lost.id));
                 } while (!observed.isTerminal() && Instant.now().isBefore(deadline));
                 assertEquals(Status.SUCCEEDED, observed.status());
                 System.out.println("Independent observer " + observed.nativeStatus() + " " + observed.evidence().facts());

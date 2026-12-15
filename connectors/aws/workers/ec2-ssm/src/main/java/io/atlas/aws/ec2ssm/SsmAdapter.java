@@ -2,6 +2,9 @@ package io.atlas.aws.ec2ssm;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.atlas.aws.auth.AwsTargetClients.CredentialUnavailable;
+import io.atlas.aws.events.EventBridgeDecoder;
+import io.atlas.aws.events.SqsEventPoller;
+import io.atlas.platform.runtime.NativeEventLookup;
 import io.atlas.platform.contracts.AuthorizedTarget;
 import io.atlas.platform.contracts.ExecutionObservation.Evidence;
 import io.atlas.platform.contracts.NativeAdapter;
@@ -20,7 +23,7 @@ import software.amazon.awssdk.services.ssm.model.SendCommandRequest;
 import software.amazon.awssdk.services.ssm.model.SsmException;
 
 /** Single approved, immutable smoke command. No command text comes from the registry or Kafka. */
-public final class SsmAdapter implements NativeAdapter<SsmAdapter.Parameters> {
+public final class SsmAdapter implements NativeAdapter<SsmAdapter.Parameters>, EventBridgeDecoder.Mapping {
     public record Parameters() {}
 
     private static final String ID = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
@@ -38,10 +41,11 @@ public final class SsmAdapter implements NativeAdapter<SsmAdapter.Parameters> {
 
     @Override
     public void validateTarget(AuthorizedTarget t) {
+        SqsEventPoller.validateQueue(t, t.configuration().path("eventQueueArn").asText(""));
         var config = t.configuration();
         String prefix = "arn:" + t.partition() + ":ec2:" + t.region() + ":" + t.accountId() + ":instance/";
         if (!"aws-ec2-ssm".equals(t.workerId()) || !"EC2_SSM_COMMAND".equals(t.jobType()) || t.routeVersion() != 1
-                || !t.resourceArn().matches(prefix + "i-([0-9a-f]{8}|[0-9a-f]{17})") || config.size() != 4
+                || !t.resourceArn().matches(prefix + "i-([0-9a-f]{8}|[0-9a-f]{17})") || config.size() != 5
                 || !DOCUMENT.equals(config.path("documentName").textValue())
                 || !VERSION.equals(config.path("documentVersion").textValue())
                 || !PLUGIN.equals(config.path("pluginName").textValue())
@@ -113,7 +117,44 @@ public final class SsmAdapter implements NativeAdapter<SsmAdapter.Parameters> {
         return new Receipt(disposition, null, code, new Evidence("AWS_SSM_SEND_COMMAND", code), null);
     }
 
-    @Override public Outcome observe(Attempt<Parameters> a) { return lookup(a, false); }
+    @Override
+    public String executionId(AuthorizedTarget t, JsonNode detail) {
+        if (!node(t).equals(detail.path("instance-id").textValue())
+                || !DOCUMENT.equals(detail.path("document-name").textValue())) {
+            throw new IllegalArgumentException("SSM_EVENT_TARGET_MISMATCH");
+        }
+        return detail.path("command-id").textValue();
+    }
+
+    @Override
+    public Outcome outcome(NativeEventLookup.Binding binding, JsonNode detail, String eventId, Instant time) {
+        String state = detail.path("status").asText();
+        if ("Canceled".equals(state)) state = "Cancelled";
+        var facts = new java.util.HashMap<String, Object>();
+        facts.put("eventTimeMs", time.toEpochMilli());
+        facts.put("documentVersion", VERSION);
+        Status status = Status.RUNNING;
+        if (!"InProgress".equals(state)) {
+            if (!Set.of("Success", "Failed", "TimedOut", "Cancelled").contains(state)) {
+                throw new IllegalArgumentException("INVALID_SSM_EVENT_STATUS");
+            }
+            // Invocation events omit plugin evidence. Read it only on a terminal notification.
+            var attempt = new Attempt<>(binding.command(), binding.target(), new Parameters(), binding.token(),
+                    time, binding.identity(), "RUNNING");
+            var verified = lookup(attempt, false);
+            if (!verified.isTerminal()) throw new EventBridgeDecoder.RetryDelivery();
+            if (!state.equals(verified.nativeStatus())) {
+                throw new IllegalArgumentException("SSM_EVENT_RESULT_MISMATCH");
+            }
+            status = verified.status();
+            facts.putAll(verified.evidence().facts());
+        }
+        return new Outcome(OutcomeKind.EVIDENCE, status, binding.identity(), state,
+                new Evidence("AWS_SSM_EVENTBRIDGE", eventId, facts));
+    }
+
+    @Override public boolean eventDriven() { return true; }
+    @Override public Outcome observe(Attempt<Parameters> a) { return Outcome.noChange(); }
     @Override public Outcome reconcile(Attempt<Parameters> a) { return lookup(a, false); }
     @Override public Outcome cancel(Attempt<Parameters> a) { return lookup(a, true); }
 

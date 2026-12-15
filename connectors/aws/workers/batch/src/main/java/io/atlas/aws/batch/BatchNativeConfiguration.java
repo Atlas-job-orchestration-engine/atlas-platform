@@ -1,6 +1,12 @@
 package io.atlas.aws.batch;
 
 import io.atlas.aws.auth.AwsTargetClients;
+import io.atlas.aws.auth.AwsSignedTransport;
+import io.atlas.aws.events.EventBridgeDecoder;
+import io.atlas.aws.events.SqsEventPoller;
+import io.atlas.platform.runtime.NativeEventIngress;
+import io.atlas.platform.runtime.NativeEventLookup;
+import io.atlas.platform.runtime.TargetRegistry;
 import io.atlas.platform.contracts.AuthorizedTarget;
 import java.time.Duration;
 import org.springframework.context.annotation.Bean;
@@ -23,8 +29,29 @@ class BatchNativeConfiguration {
     }
 
     @Bean
-    BatchAdapter adapter(SdkHttpClient http) {
-        var clients = new AwsTargetClients(http);
+    AwsTargetClients targetClients(SdkHttpClient http) {
+        return new AwsTargetClients(http);
+    }
+
+    @Bean(destroyMethod = "close")
+    AwsSignedTransport eventTransport(SdkHttpClient http) {
+        return new AwsSignedTransport(http);
+    }
+
+    @Bean
+    EventBridgeDecoder eventDecoder(NativeEventLookup lookup, BatchAdapter adapter) {
+        return new EventBridgeDecoder(lookup, "aws.batch",
+                "Batch Job State Change", adapter);
+    }
+
+    @Bean
+    SqsEventPoller eventConsumer(TargetRegistry registry, EventBridgeDecoder decoder,
+            NativeEventIngress ingress, AwsTargetClients clients, AwsSignedTransport transport) {
+        return new SqsEventPoller(registry, decoder, ingress, clients, transport);
+    }
+
+    @Bean
+    BatchAdapter adapter(SdkHttpClient http, AwsTargetClients clients) {
         return new BatchAdapter((target, policy) -> {
             var credentials = clients.credentials(target, policy);
             return client(http, target, () -> credentials);
@@ -32,7 +59,7 @@ class BatchNativeConfiguration {
     }
 
     static BatchClient client(SdkHttpClient http, AuthorizedTarget target, AwsCredentialsProvider provider) {
-        // Shared HTTP pool. The ledger schedules subsequent reads. Never replay an ambiguous write.
+        // Shared HTTP pool. Never replay an ambiguous write.
         return BatchClient.builder().httpClient(http).region(Region.of(target.region())).credentialsProvider(provider)
                 .overrideConfiguration(c -> c.apiCallTimeout(Duration.ofSeconds(9))
                         .apiCallAttemptTimeout(Duration.ofSeconds(8))

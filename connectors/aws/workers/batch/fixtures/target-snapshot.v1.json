@@ -11,7 +11,8 @@
   "nativeConfig": {
     "resourceArn": "arn:aws:batch:us-east-1:111122223333:job-queue/finance",
     "jobDefinitionArn": "arn:aws:batch:us-east-1:111122223333:job-definition/report:1",
-    "computeEnvironmentArn": "arn:aws:batch:us-east-1:111122223333:compute-environment/finance"
+    "computeEnvironmentArn": "arn:aws:batch:us-east-1:111122223333:compute-environment/finance",
+    "eventQueueArn": "arn:aws:sqs:us-east-1:111122223333:atlas-m3-batch-events-v1"
   },
   "parameterSchemaRef": "batch-parameters-v1",
   "observationPolicyRef": "batch-evidence-v1",

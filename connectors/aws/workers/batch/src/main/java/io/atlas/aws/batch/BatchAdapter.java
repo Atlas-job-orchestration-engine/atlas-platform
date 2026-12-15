@@ -2,6 +2,9 @@ package io.atlas.aws.batch;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.atlas.aws.auth.AwsTargetClients.CredentialUnavailable;
+import io.atlas.aws.events.EventBridgeDecoder;
+import io.atlas.aws.events.SqsEventPoller;
+import io.atlas.platform.runtime.NativeEventLookup;
 import io.atlas.platform.contracts.AuthorizedTarget;
 import io.atlas.platform.contracts.ExecutionObservation.Evidence;
 import io.atlas.platform.contracts.NativeAdapter;
@@ -19,7 +22,7 @@ import software.amazon.awssdk.services.batch.model.BatchException;
 import software.amazon.awssdk.services.batch.model.JobDetail;
 import software.amazon.awssdk.services.batch.model.SubmitJobRequest;
 
-public final class BatchAdapter implements NativeAdapter<BatchAdapter.Parameters> {
+public final class BatchAdapter implements NativeAdapter<BatchAdapter.Parameters>, EventBridgeDecoder.Mapping {
     public record Parameters() {}
 
     private static final String ID = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
@@ -47,9 +50,10 @@ public final class BatchAdapter implements NativeAdapter<BatchAdapter.Parameters
 
     @Override
     public void validateTarget(AuthorizedTarget t) {
+        SqsEventPoller.validateQueue(t, t.configuration().path("eventQueueArn").asText(""));
         var name = "[A-Za-z0-9_][A-Za-z0-9_-]{0,127}";
         if (!"aws-batch".equals(t.workerId()) || !"AWS_BATCH_JOB".equals(t.jobType()) || t.routeVersion() != 1
-                || t.configuration().size() != 2
+                || t.configuration().size() != 3
                 || !t.resourceArn().matches(prefix(t) + "job-queue/" + name)
                 || !definition(t).matches(prefix(t) + "job-definition/" + name + ":[1-9][0-9]{0,8}")
                 || !environment(t).matches(prefix(t) + "compute-environment/" + name)) {
@@ -139,7 +143,54 @@ public final class BatchAdapter implements NativeAdapter<BatchAdapter.Parameters
         return new Receipt(disposition, null, code, new Evidence("AWS_BATCH_SUBMIT_JOB", code), null);
     }
 
-    @Override public Outcome observe(Attempt<Parameters> a) { return lookup(a, false); }
+    @Override
+    public String executionId(AuthorizedTarget t, JsonNode detail) {
+        String id = detail.path("jobId").textValue();
+        if (!t.resourceArn().equals(detail.path("jobQueue").textValue())
+                || !definition(t).equals(detail.path("jobDefinition").textValue())
+                || !(prefix(t) + "job/" + id).equals(detail.path("jobArn").textValue())) {
+            throw new IllegalArgumentException("BATCH_EVENT_TARGET_MISMATCH");
+        }
+        return id;
+    }
+
+    @Override
+    public Outcome outcome(NativeEventLookup.Binding binding, JsonNode detail, String eventId, Instant time) {
+        if (!("atlas-" + binding.token()).equals(detail.path("jobName").textValue())) {
+            throw new IllegalArgumentException("BATCH_EVENT_TOKEN_MISMATCH");
+        }
+        String state = detail.path("status").asText();
+        boolean stopped = STOP.equals(detail.path("statusReason").textValue());
+        Status status = switch (state) {
+            case "RUNNING" -> Status.RUNNING;
+            case "SUCCEEDED" -> Status.SUCCEEDED;
+            case "FAILED" -> stopped ? Status.CANCELLED : Status.FAILED;
+            default -> throw new IllegalArgumentException("INVALID_BATCH_EVENT_STATUS");
+        };
+        var facts = new HashMap<String, Object>();
+        facts.put("eventTimeMs", time.toEpochMilli());
+        var attempts = detail.path("attempts");
+        if (attempts.isArray()) {
+            facts.put("nativeAttempts", attempts.size());
+            for (int i = 0; i < Math.min(10, attempts.size()); i++) {
+                var code = attempts.get(i).at("/container/exitCode");
+                if (code.isIntegralNumber()) facts.put("exit" + (i + 1), code.intValue());
+            }
+        }
+        var exit = detail.at("/container/exitCode");
+        if (exit.isIntegralNumber()) facts.put("exitCode", exit.intValue());
+        if (stopped) facts.put("authorizedStop", true);
+        for (String field : Set.of("startedAt", "stoppedAt")) {
+            if (detail.path(field).isIntegralNumber() && detail.path(field).longValue() > 0) {
+                facts.put(field + "Ms", detail.path(field).longValue());
+            }
+        }
+        return new Outcome(OutcomeKind.EVIDENCE, status, binding.identity(), state,
+                new Evidence("AWS_BATCH_EVENTBRIDGE", eventId, facts));
+    }
+
+    @Override public boolean eventDriven() { return true; }
+    @Override public Outcome observe(Attempt<Parameters> a) { return Outcome.noChange(); }
     @Override public Outcome reconcile(Attempt<Parameters> a) { return lookup(a, false); }
     @Override public Outcome cancel(Attempt<Parameters> a) { return lookup(a, true); }
 

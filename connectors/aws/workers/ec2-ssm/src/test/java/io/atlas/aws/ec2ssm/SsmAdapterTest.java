@@ -80,7 +80,7 @@ class SsmAdapterTest {
     @Test void visibilityHasBoundedGracePeriod() throws Exception {
         var a = f.attempt(Fixture.ID);
         client.state = null;
-        assertEquals(OutcomeKind.NO_CHANGE, adapter.observe(a).kind());
+        assertEquals(OutcomeKind.NO_CHANGE, adapter.reconcile(a).kind());
         var stale = new NativeAdapter.Attempt<>(a.command(), a.target(), a.parameters(), a.correlationToken(),
                 a.dispatchedAt().minusSeconds(61), a.identity(), a.state());
         assertEquals(OutcomeKind.UNAVAILABLE, adapter.reconcile(stale).kind());
@@ -92,21 +92,21 @@ class SsmAdapterTest {
         var a = f.attempt(Fixture.ID);
         for (String state : List.of("Pending", "Delayed", "Cancelling")) {
             client.state = state;
-            assertEquals(OutcomeKind.NO_CHANGE, adapter.observe(a).kind());
+            assertEquals(OutcomeKind.NO_CHANGE, adapter.reconcile(a).kind());
         }
         client.state = "Success";
-        assertEquals(OutcomeKind.UNAVAILABLE, adapter.observe(a).kind());
+        assertEquals(OutcomeKind.UNAVAILABLE, adapter.reconcile(a).kind());
         client.code = 0;
         for (var entry : Map.of("Success", Status.SUCCEEDED, "Failed", Status.FAILED,
                 "Cancelled", Status.CANCELLED, "TimedOut", Status.TIMED_OUT).entrySet()) {
             client.state = entry.getKey();
-            var result = adapter.observe(a);
+            var result = adapter.reconcile(a);
             assertEquals(entry.getValue(), result.status());
             assertEquals(0, result.evidence().facts().get("responseCode"));
             assertFalse(result.toString().contains("private"));
         }
         client.plugin = "other";
-        assertEquals(OutcomeKind.UNAVAILABLE, adapter.observe(a).kind());
+        assertEquals(OutcomeKind.UNAVAILABLE, adapter.reconcile(a).kind());
     }
 
     @Test void controlIsScopedAndAcknowledgementIsNotTerminal() throws Exception {
@@ -137,12 +137,51 @@ class SsmAdapterTest {
         assertEquals(Disposition.REJECTED, adapter.submit(f.attempt(null)).disposition());
     }
 
+    private ObjectNode notification() throws Exception {
+        var envelope = Fixture.JSON.createObjectNode();
+        envelope.put("id", java.util.UUID.randomUUID().toString()).put("time", "2026-12-15T09:01:02Z")
+                .put("account", f.target().accountId()).put("region", f.target().region())
+                .put("source", "aws.ssm")
+                .put("detail-type", "EC2 Command Invocation Status-change Notification");
+        envelope.putObject("detail").put("command-id", Fixture.ID).put("instance-id", NODE)
+                .put("document-name", "AWS-RunShellScript").put("status", "Success");
+        return envelope;
+    }
+
+    @Test void requireReceiptAndCorrectEventScope() throws Exception {
+        var attempt = f.attempt(Fixture.ID);
+        var target = attempt.target();
+        var event = notification();
+        var binding = new io.atlas.platform.runtime.NativeEventLookup.Binding(
+                attempt.command(), target, f.token, attempt.identity());
+        var decoder = new SsmNativeConfiguration().eventDecoder(
+                (t, id) -> java.util.Optional.of(binding).filter(x -> Fixture.ID.equals(id)), adapter);
+        assertTrue(adapter.eventDriven());
+        assertEquals(OutcomeKind.NO_CHANGE, adapter.observe(attempt).kind());
+        assertThrows(IllegalArgumentException.class, () -> decoder.decode(target, event.deepCopy().put("source", "other")));
+        assertThrows(IllegalArgumentException.class, () -> decoder.decode(target, event.deepCopy().put("region", "us-west-1")));
+        var wrong = event.deepCopy();
+        ((ObjectNode) wrong.get("detail")).put("instance-id", "other");
+        assertThrows(IllegalArgumentException.class, () -> decoder.decode(target, wrong));
+        var early = event.deepCopy();
+        ((ObjectNode) early.get("detail")).put("command-id", "11111111-2222-3333-4444-555555555555");
+        assertThrows(io.atlas.aws.events.EventBridgeDecoder.RetryDelivery.class, () -> decoder.decode(target, early));
+        assertThrows(io.atlas.aws.events.EventBridgeDecoder.RetryDelivery.class, () -> decoder.decode(target, event));
+        client.state = "Success";
+        client.code = 0;
+        var outcome = decoder.decode(target, event).outcome();
+        assertEquals(Status.SUCCEEDED, outcome.status());
+        assertEquals(event.path("id").textValue(), outcome.evidence().reference());
+        assertEquals("AWS_SSM_EVENTBRIDGE", outcome.evidence().source());
+        assertEquals(0, outcome.evidence().facts().get("responseCode"));
+    }
+
     @Test
     @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "atlas.member3.runtime", matches = "true")
     void nativeProfilePersistsOneReceiptAcrossReplay() throws Exception {
         var route = io.atlas.platform.contracts.WorkerRoute.aws("ec2-ssm", "EC2_SSM_COMMAND");
         String broker = "127.0.0.1:39092";
-        String schema = "native_adapter_test";
+        String schema = "event_test_" + f.token.replace("-", "");
         client.state = "Success";
         client.code = 0;
         f.command.put("eventId", java.util.UUID.randomUUID().toString());
@@ -151,6 +190,7 @@ class SsmAdapterTest {
                 .initializers(context -> ((org.springframework.context.support.GenericApplicationContext) context)
                         .registerBean("testAdapter", SsmAdapter.class, () -> adapter, def -> def.setPrimary(true)));
         try (var context = app.run("--spring.kafka.bootstrap-servers=" + broker,
+                "--atlas.native.event-initial-delay-ms=3600000",
                 "--spring.kafka.consumer.group-id=test-atlas-worker-aws-ec2-ssm-v1",
                 "--spring.datasource.url=jdbc:postgresql://127.0.0.1:45432/atlas_ec2_ssm?currentSchema=" + schema,
                 "--spring.datasource.username=atlas_ec2_ssm", "--spring.datasource.password=local_ec2_ssm",
@@ -172,7 +212,18 @@ class SsmAdapterTest {
                     if (event.observationSequence() > 1) {
                         assertEquals(f.attempt(Fixture.ID).identity(), event.nativeIdentity());
                     }
-                    seen.putIfAbsent(event.eventId(), event.executionStatus());
+                    if (seen.putIfAbsent(event.eventId(), event.executionStatus()) == null
+                            && "SUBMITTED".equals(event.executionStatus())) {
+                        var decoder = context.getBean(io.atlas.aws.events.EventBridgeDecoder.class);
+                        var ingress = context.getBean(io.atlas.platform.runtime.NativeEventIngress.class);
+                        var target = f.target();
+                        var notification = decoder.decode(target, notification());
+                        String source = decoder.source(target).orElseThrow();
+                        assertEquals(io.atlas.platform.runtime.NativeEventIngress.Decision.STAGED,
+                                ingress.accept(target, source, notification));
+                        assertEquals(io.atlas.platform.runtime.NativeEventIngress.Decision.DUPLICATE,
+                                ingress.accept(target, source, notification));
+                    }
                 }
             }
             assertEquals(List.of("SUBMITTING", "SUBMITTED", "SUCCEEDED"), List.copyOf(seen.values()));

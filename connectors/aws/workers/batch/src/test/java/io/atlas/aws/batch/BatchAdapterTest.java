@@ -96,10 +96,10 @@ class BatchAdapterTest {
         var a = f.attempt(Fixture.ID);
         for (String state : List.of("SUBMITTED", "PENDING", "RUNNABLE", "STARTING")) {
             client.state = state;
-            assertEquals(OutcomeKind.NO_CHANGE, adapter.observe(a).kind());
+            assertEquals(OutcomeKind.NO_CHANGE, adapter.reconcile(a).kind());
         }
         client.state = "RUNNING";
-        assertEquals(Status.RUNNING, adapter.observe(a).status());
+        assertEquals(Status.RUNNING, adapter.reconcile(a).status());
         client.state = "SUCCEEDED";
         var terminal = adapter.reconcile(a);
         assertEquals(Status.SUCCEEDED, terminal.status());
@@ -108,8 +108,8 @@ class BatchAdapterTest {
         assertEquals(42, terminal.evidence().facts().get("exit1"));
         assertEquals(0, terminal.evidence().facts().get("exit2"));
         client.state = "FAILED";
-        assertEquals(Status.FAILED, adapter.observe(a).status());
-        assertFalse(adapter.observe(a).toString().contains(client.reason));
+        assertEquals(Status.FAILED, adapter.reconcile(a).status());
+        assertFalse(adapter.reconcile(a).toString().contains(client.reason));
     }
 
     @Test void controlsRespectStateAndWaitForEvidence() throws Exception {
@@ -119,7 +119,7 @@ class BatchAdapterTest {
             assertEquals(OutcomeKind.NO_CHANGE, adapter.cancel(a).kind());
         }
         client.state = "FAILED";
-        assertEquals(Status.CANCELLED, adapter.observe(a).status());
+        assertEquals(Status.CANCELLED, adapter.reconcile(a).status());
         client.state = "SUCCEEDED";
         assertEquals(Status.SUCCEEDED, adapter.cancel(a).status());
         assertEquals(3, client.cancels);
@@ -132,7 +132,7 @@ class BatchAdapterTest {
         assertEquals(OutcomeKind.UNAVAILABLE, adapter.cancel(a).kind());
         assertEquals(0, client.cancels);
         client.state = null;
-        assertEquals(OutcomeKind.UNAVAILABLE, adapter.observe(a).kind());
+        assertEquals(OutcomeKind.UNAVAILABLE, adapter.reconcile(a).kind());
     }
 
     @Test void lostSubmissionStaysPinned() throws Exception {
@@ -152,12 +152,51 @@ class BatchAdapterTest {
         assertEquals(Disposition.UNCERTAIN, adapter.submit(f.attempt(null)).disposition());
     }
 
+    private ObjectNode notification() throws Exception {
+        var envelope = Fixture.JSON.createObjectNode();
+        envelope.put("id", java.util.UUID.randomUUID().toString()).put("time", "2026-12-15T09:01:02Z")
+                .put("account", f.target().accountId()).put("region", f.target().region())
+                .put("source", "aws.batch")
+                .put("detail-type", "Batch Job State Change");
+        envelope.putObject("detail").put("jobId", Fixture.ID).put("jobArn", arn)
+                .put("jobQueue", queue).put("jobDefinition", definition).put("jobName", client.jobName)
+                .put("status", "SUCCEEDED").putObject("container").put("exitCode", 0);
+        return envelope;
+    }
+
+    @Test void requireReceiptAndCorrectEventScope() throws Exception {
+        var attempt = f.attempt(Fixture.ID);
+        var target = attempt.target();
+        var event = notification();
+        var binding = new io.atlas.platform.runtime.NativeEventLookup.Binding(
+                attempt.command(), target, f.token, attempt.identity());
+        var decoder = new BatchNativeConfiguration().eventDecoder(
+                (t, id) -> java.util.Optional.of(binding).filter(x -> Fixture.ID.equals(id)), adapter);
+        assertTrue(adapter.eventDriven());
+        assertEquals(OutcomeKind.NO_CHANGE, adapter.observe(attempt).kind());
+        assertThrows(IllegalArgumentException.class, () -> decoder.decode(target, event.deepCopy().put("source", "other")));
+        assertThrows(IllegalArgumentException.class, () -> decoder.decode(target, event.deepCopy().put("region", "us-west-1")));
+        var wrong = event.deepCopy();
+        ((ObjectNode) wrong.get("detail")).put("jobDefinition", "other");
+        assertThrows(IllegalArgumentException.class, () -> decoder.decode(target, wrong));
+        var early = event.deepCopy();
+        ((ObjectNode) early.get("detail")).put("jobId", "11111111-2222-3333-4444-555555555555")
+                .put("jobArn", arn.replace(Fixture.ID, "11111111-2222-3333-4444-555555555555"));
+        assertThrows(io.atlas.aws.events.EventBridgeDecoder.RetryDelivery.class, () -> decoder.decode(target, early));
+        client.state = null; // A DescribeJobs call could not supply this result.
+        var outcome = decoder.decode(target, event).outcome();
+        assertEquals(Status.SUCCEEDED, outcome.status());
+        assertEquals(event.path("id").textValue(), outcome.evidence().reference());
+        assertEquals("AWS_BATCH_EVENTBRIDGE", outcome.evidence().source());
+        assertEquals(0, outcome.evidence().facts().get("exitCode"));
+    }
+
     @Test
     @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "atlas.member3.runtime", matches = "true")
     void nativeProfilePersistsOneReceiptAcrossReplay() throws Exception {
         var route = io.atlas.platform.contracts.WorkerRoute.aws("batch", "AWS_BATCH_JOB");
         String broker = "127.0.0.1:39092";
-        String schema = "native_adapter_test";
+        String schema = "event_test_" + f.token.replace("-", "");
         client.state = "SUCCEEDED";
         f.command.put("eventId", java.util.UUID.randomUUID().toString());
         var app = new org.springframework.boot.builder.SpringApplicationBuilder(BatchWorker.class)
@@ -165,6 +204,7 @@ class BatchAdapterTest {
                 .initializers(context -> ((org.springframework.context.support.GenericApplicationContext) context)
                         .registerBean("testAdapter", BatchAdapter.class, () -> adapter, def -> def.setPrimary(true)));
         try (var context = app.run("--spring.kafka.bootstrap-servers=" + broker,
+                "--atlas.native.event-initial-delay-ms=3600000",
                 "--spring.kafka.consumer.group-id=test-atlas-worker-aws-batch-v1",
                 "--spring.datasource.url=jdbc:postgresql://127.0.0.1:45432/atlas_batch?currentSchema=" + schema,
                 "--spring.datasource.username=atlas_batch", "--spring.datasource.password=local_batch",
@@ -186,7 +226,18 @@ class BatchAdapterTest {
                     if (event.observationSequence() > 1) {
                         assertEquals(f.attempt(Fixture.ID).identity(), event.nativeIdentity());
                     }
-                    seen.putIfAbsent(event.eventId(), event.executionStatus());
+                    if (seen.putIfAbsent(event.eventId(), event.executionStatus()) == null
+                            && "SUBMITTED".equals(event.executionStatus())) {
+                        var decoder = context.getBean(io.atlas.aws.events.EventBridgeDecoder.class);
+                        var ingress = context.getBean(io.atlas.platform.runtime.NativeEventIngress.class);
+                        var target = f.target();
+                        var notification = decoder.decode(target, notification());
+                        String source = decoder.source(target).orElseThrow();
+                        assertEquals(io.atlas.platform.runtime.NativeEventIngress.Decision.STAGED,
+                                ingress.accept(target, source, notification));
+                        assertEquals(io.atlas.platform.runtime.NativeEventIngress.Decision.DUPLICATE,
+                                ingress.accept(target, source, notification));
+                    }
                 }
             }
             assertEquals(List.of("SUBMITTING", "SUBMITTED", "SUCCEEDED"), List.copyOf(seen.values()));

@@ -31,6 +31,8 @@ class SsmSandboxTest {
             var adapter = new SsmAdapter((t, policy) -> SsmNativeConfiguration.client(http, t, profile));
             for (boolean cancel : new boolean[]{false, true}) {
                 var f = new Fixture();
+                ((ObjectNode) f.binding.path("configuration")).put("eventQueueArn",
+                        "arn:aws:sqs:" + region + ":" + account + ":atlas-m3-ec2-ssm-events-v1");
                 f.binding.put("accountId", account).put("region", region)
                         .put("roleArn", "arn:aws:iam::" + account + ":role/fixture-unused")
                         .put("resourceArn", "arn:aws:ec2:" + region + ":" + account + ":instance/" + node);

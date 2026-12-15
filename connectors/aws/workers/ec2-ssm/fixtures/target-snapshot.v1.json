@@ -13,7 +13,8 @@
     "documentName": "AWS-RunShellScript",
     "documentVersion": "1",
     "pluginName": "aws:runShellScript",
-    "template": "sleep-15"
+    "template": "sleep-15",
+    "eventQueueArn": "arn:aws:sqs:us-east-1:111122223333:atlas-m3-ec2-ssm-events-v1"
   },
   "parameterSchemaRef": "ec2-ssm-parameters-v1",
   "observationPolicyRef": "ec2-ssm-evidence-v1",

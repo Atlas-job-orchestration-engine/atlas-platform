@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "targets": [
+    {
+      "tenantId": "finance",
+      "applicationIds": [
+        "reconciliation"
+      ],
+      "targetRef": "finance-ecs",
+      "targetVersion": 1,
+      "workerId": "aws-ecs",
+      "routeVersion": 1,
+      "jobType": "ECS_RUN_TASK",
+      "partition": "aws",
+      "accountId": "111122223333",
+      "region": "us-east-1",
+      "resourceArn": "arn:aws:ecs:us-east-1:111122223333:cluster/demo",
+      "roleArn": "arn:aws:iam::111122223333:role/atlas-ecs",
+      "configuration": {
+        "taskDefinitionArn": "arn:aws:ecs:us-east-1:111122223333:task-definition/demo:7",
+        "requiredContainers": [
+          "main",
+          "audit"
+        ],
+        "passRoleArns": [
+          "arn:aws:iam::111122223333:role/demo-execution"
+        ],
+        "subnets": [
+          "subnet-12345678"
+        ],
+        "securityGroups": [
+          "sg-12345678"
+        ],
+        "eventQueueArn": "arn:aws:sqs:us-east-1:111122223333:demo-events"
+      }
+    }
+  ]
+}

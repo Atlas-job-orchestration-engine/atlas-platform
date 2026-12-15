@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "taskDefinitionArn",
+    "requiredContainers",
+    "passRoleArns",
+    "subnets",
+    "securityGroups"
+  ],
+  "properties": {
+    "taskDefinitionArn": {
+      "type": "string",
+      "pattern": "^arn:(aws|aws-cn|aws-us-gov):ecs:[a-z0-9-]+:[0-9]{12}:task-definition/[A-Za-z0-9_-]{1,255}:[1-9][0-9]{0,9}$"
+    },
+    "requiredContainers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,255}$"
+      }
+    },
+    "passRoleArns": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^arn:(aws|aws-cn|aws-us-gov):iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]{1,128}$"
+      }
+    },
+    "subnets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^subnet-([a-f0-9]{8}|[a-f0-9]{17})$"
+      }
+    },
+    "securityGroups": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^sg-([a-f0-9]{8}|[a-f0-9]{17})$"
+      }
+    },
+    "eventQueueArn": {
+      "type": "string",
+      "pattern": "^arn:(aws|aws-cn|aws-us-gov):sqs:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]{1,80}$"
+    }
+  }
+}

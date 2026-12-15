@@ -216,6 +216,29 @@ class EcsAdapterTest {
     }
 
     @Test
+    void rawEventBridgeProgressPreservesAttemptBinding() {
+        var detail = (ObjectNode) event.get("detail");
+        detail.put("lastStatus", "RUNNING");
+        detail.remove("stopCode");
+        detail.withArray("containers").forEach(container -> ((ObjectNode) container).remove("exitCode"));
+        var progress = adapter.decode(target, event);
+        assertEquals(command.jobRunId(), progress.jobRunId());
+        assertEquals(command.attemptId(), progress.attemptId());
+        assertEquals(task.startedBy(), progress.correlationToken());
+        assertEquals(identity, progress.outcome().identity());
+        assertEquals(Status.RUNNING, progress.outcome().status());
+        assertEquals("ECS_EVENT", progress.outcome().evidence().source());
+        var wrapped = json.createObjectNode().put("Type", "Notification").put("Message", event.toString());
+        assertThrows(IllegalArgumentException.class, () -> adapter.decode(target, wrapped));
+    }
+
+    @Test
+    void stoppedEventNeedsRequiredExitEvidence() {
+        ((ObjectNode) event.at("/detail/containers/1")).remove("exitCode");
+        assertThrows(IllegalArgumentException.class, () -> adapter.decode(target, event));
+    }
+
+    @Test
     void scopedEventAndPolicy() throws Exception {
         assertEquals(Status.SUCCEEDED, adapter.decode(target, event).outcome().status());
         event.put("region", "eu-west-1");

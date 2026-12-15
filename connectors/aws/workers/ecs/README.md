@@ -72,6 +72,38 @@ cluster and revision. Preserve the original envelope, group, startedBy and conta
 The shared poller and ledger authenticate the source and check attempt binding. Polling covers missing
 or incomplete events. Confirm the event shape against the approved workload before enabling it.
 
+### Returning ECS status through EventBridge, SNS and SQS
+
+Deploy [events.yaml](examples/fargate/events.yaml) in the target account and region. Use a unique
+stack name of at most 64 characters for the rule. From the repository root, set the profile, region,
+stack name and ARNs to the approved target before running the following PowerShell command.
+
+```powershell
+aws cloudformation deploy --profile $profile --region $region --stack-name $stackName `
+  --template-file connectors/aws/workers/ecs/examples/fargate/events.yaml `
+  --capabilities CAPABILITY_IAM `
+  --parameter-overrides "ClusterArn=$clusterArn" "TaskDefinitionArn=$revisionArn"
+aws cloudformation describe-stacks --profile $profile --region $region --stack-name $stackName `
+  --query 'Stacks[0].Outputs'
+```
+
+1. Register the EventQueueArn output as configuration.eventQueueArn on a new immutable target version.
+   Grant the existing worker target role sqs:ReceiveMessage and sqs:DeleteMessage on that queue.
+   The stack creates only the publishing role. Keep the task execution role separate.
+2. Start the native worker with that registry, its Kafka group and its own database. The standalone
+   Demo.java runner only polls. A worker command must have a ledger entry with matching tenant,
+   target version, jobRunId:attemptId group and startedBy correlation token.
+3. The rule routes only the registered revision's RUNNING and STOPPED events. SNS raw delivery
+   preserves the EventBridge envelope. The worker validates it before the runtime stages the event
+   and acknowledges delivery. Its outbox publishes to atlas.execution.observed.aws.ecs.v1.
+4. Inspect the Kafka key, nativeIdentity, observationSequence, executionStatus and evidence.source.
+   ECS_EVENT identifies pushed evidence. ECS_DESCRIBE_TASKS identifies a polling result. Either may
+   arrive first. The ledger suppresses redundant progress and guards terminal state. Inspect
+   native_event_inbox and native_event_quarantine if an expected event is missing.
+5. Coordinator intake requires an approved native route and a pinned attempt. Only the coordinator
+   evaluates business success. For teardown drain active attempts and the queue before deleting
+   the stack. Queue deletion discards any messages still pending.
+
 ## IAM and operations
 
 Allow the worker identity to assume only the registered role. Restrict trust to that principal and

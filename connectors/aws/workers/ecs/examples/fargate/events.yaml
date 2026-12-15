@@ -1,0 +1,104 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Deliver one registered ECS revision's lifecycle events to an Atlas worker
+Parameters:
+  ClusterArn:
+    Type: String
+  TaskDefinitionArn:
+    Type: String
+Resources:
+  StatusTopic:
+    Type: AWS::SNS::Topic
+  StatusQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      SqsManagedSseEnabled: true
+      VisibilityTimeout: 45
+      MessageRetentionPeriod: 86400
+  QueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref StatusQueue]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: sns.amazonaws.com}
+            Action: sqs:SendMessage
+            Resource: !GetAtt StatusQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref StatusTopic
+          - Effect: Deny
+            Principal: '*'
+            Action: sqs:SendMessage
+            Resource: !GetAtt StatusQueue.Arn
+            Condition:
+              ArnNotEquals:
+                aws:SourceArn: !Ref StatusTopic
+  Subscription:
+    Type: AWS::SNS::Subscription
+    DependsOn: QueuePolicy
+    Properties:
+      Protocol: sqs
+      Endpoint: !GetAtt StatusQueue.Arn
+      TopicArn: !Ref StatusTopic
+      RawMessageDelivery: true
+  Publisher:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: events.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${AWS::StackName}'
+      Policies:
+        - PolicyName: PublishEcsStatus
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref StatusTopic
+  TopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref StatusTopic]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: sns:Publish
+            Resource: !Ref StatusTopic
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !GetAtt Publisher.Arn
+  TaskEvents:
+    Type: AWS::Events::Rule
+    DependsOn: [Subscription, TopicPolicy]
+    Properties:
+      Name: !Ref AWS::StackName
+      EventPattern:
+        source: [aws.ecs]
+        detail-type: [ECS Task State Change]
+        account: [!Ref 'AWS::AccountId']
+        region: [!Ref 'AWS::Region']
+        detail:
+          clusterArn: [!Ref ClusterArn]
+          taskDefinitionArn: [!Ref TaskDefinitionArn]
+          lastStatus: [RUNNING, STOPPED]
+      Targets:
+        - Id: AtlasStatus
+          Arn: !Ref StatusTopic
+          RoleArn: !GetAtt Publisher.Arn
+Outputs:
+  EventQueueArn:
+    Value: !GetAtt StatusQueue.Arn
+  TopicArn:
+    Value: !Ref StatusTopic
+  RuleArn:
+    Value: !GetAtt TaskEvents.Arn

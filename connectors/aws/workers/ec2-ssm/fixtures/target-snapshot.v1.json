@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "tenantId": "finance",
+  "applicationId": "reconciliation",
+  "targetRef": "finance-ec2-ssm",
+  "targetVersion": 1,
+  "connectorType": "AWS",
+  "jobType": "EC2_SSM_COMMAND",
+  "integrationStrategy": "NATIVE_API",
+  "credentialRef": "approved-ec2-ssm-role",
+  "nativeConfig": {
+    "resourceArn": "arn:aws:ec2:us-east-1:111122223333:instance/i-0123456789abcdef0",
+    "documentName": "AWS-RunShellScript",
+    "documentVersion": "1",
+    "pluginName": "aws:runShellScript",
+    "template": "sleep-15"
+  },
+  "parameterSchemaRef": "ec2-ssm-parameters-v1",
+  "observationPolicyRef": "ec2-ssm-evidence-v1",
+  "exitCriteriaRef": "finance-checks-v1",
+  "route": {
+    "workerId": "aws-ec2-ssm",
+    "routeVersion": 1
+  }
+}

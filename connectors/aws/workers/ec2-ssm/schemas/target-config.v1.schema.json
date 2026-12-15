@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "documentName",
+    "documentVersion",
+    "pluginName",
+    "template"
+  ],
+  "properties": {
+    "documentName": {
+      "const": "AWS-RunShellScript"
+    },
+    "documentVersion": {
+      "const": "1"
+    },
+    "pluginName": {
+      "const": "aws:runShellScript"
+    },
+    "template": {
+      "const": "sleep-15"
+    }
+  }
+}

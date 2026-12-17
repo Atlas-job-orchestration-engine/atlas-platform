@@ -6,7 +6,7 @@ Atlas Platform is the team workspace for developing execution connectors. Atlas 
 
 The platform and AWS connector have separate Git histories in the same working directory. See [pushing changes and running deployments](DELIVERY.md) before changing branches or updating the connector.
 
-Use the [AWS connector pilot](connectors/aws/services/README.md) to register and run AWS jobs through the private ECS console or CLI. It uses two MSK clusters and a DynamoDB registry.
+Use the [AWS connector pilot](connectors/aws/services/README.md) to register and run AWS jobs through the private ECS console or CLI. It uses one private Kafka broker and a DynamoDB registry.
 
 | Path | Purpose |
 | --- | --- |

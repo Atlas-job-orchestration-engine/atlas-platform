@@ -8,7 +8,9 @@ on:
       - 'connector-platform/**'
       - 'atlas-execution-coordinator/**'
       - 'connectors/**'
-      - '.github/workflows/**'
+      - '!connectors/aws/services/**'
+      - '!connectors/aws/.github/**'
+      - '.github/workflows/worker-release.yml'
       - '.dockerignore'
   push:
     branches: [main]

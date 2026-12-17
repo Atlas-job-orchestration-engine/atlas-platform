@@ -12,7 +12,7 @@
 | CPU and memory | Java heap 256–384 MiB. CPU credit balance and memory headroom limit sustained load |
 | Archive | Encrypted S3 objects under `s3://atlas-pilot-kafka-archive-117889972903/msk-retirement/1797543368/` |
 
-All eight topics use their original names, three partitions and one replica. The console, connector, observer and six adapters retain their existing ECS service definitions and use this same broker. Kafka history starts fresh. Earlier retained records and offsets are in the archive and should be inspected outside the live command topics. Replaying an old command may start AWS work.
+The eight AWS pilot topics use their original names, three partitions and one replica. The console, connector, observer and six adapters retain their existing ECS service definitions and use this same broker. Earlier retained MSK records and offsets are in the archive. Inspect them outside the live command topics. Replaying an old command may start AWS work. The [team quick start](../team-kafka.md) lists the separate connector team topics.
 
 ## Client configuration and release
 

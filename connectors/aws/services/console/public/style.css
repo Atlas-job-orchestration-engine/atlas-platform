@@ -210,6 +210,9 @@ dialog {
 dialog::backdrop {
   background: #11232f88;
 }
+.templates {
+  flex-wrap: wrap;
+}
 #close,
 label {
   margin-left: auto;

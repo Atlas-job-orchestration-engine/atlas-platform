@@ -19,10 +19,11 @@ INSTANCE = "i-095c14a135a85fa94"
 TABLE = NAME + "-jobs"
 QUEUE = NAME + "-status"
 REGISTRY = f"{ACCOUNT}.dkr.ecr.{REGION}.amazonaws.com"
-SERVICES = ("connector", "batch", "ec2-ssm", "observer", "console")
+EXTRA = ("lambda-sync", "lambda-async", "glue", "ecs")
+SERVICES = ("connector", "batch", "ec2-ssm", "observer", "console", *EXTRA)
 COMMAND = "atlas.execution.command.aws.v1"
 OBSERVED = "atlas.execution.observed.aws.v1"
-WORK = {mode: f"atlas.internal.aws.{mode}.v1" for mode in ("batch", "ec2-ssm")}
+WORK = {mode: f"atlas.internal.aws.{mode}.v1" for mode in ("batch", "ec2-ssm", *EXTRA)}
 profile = None if os.getenv("GITHUB_ACTIONS") == "true" else os.getenv("AWS_PROFILE", "atlas-demo")
 session = boto3.Session(profile_name=profile, region_name=REGION)
 if session.client("sts").get_caller_identity()["Account"] != ACCOUNT:
@@ -40,6 +41,16 @@ instance_arn = f"arn:aws:ec2:{REGION}:{ACCOUNT}:instance/{INSTANCE}"
 table_arn = f"arn:aws:dynamodb:{REGION}:{ACCOUNT}:table/{TABLE}"
 queue_id = f"arn:aws:sqs:{REGION}:{ACCOUNT}:{QUEUE}"
 group = "/atlas/pilot/services"
+functions = {
+    s: f"arn:aws:lambda:{REGION}:{ACCOUNT}:function:{NAME}-test-{s}"
+    for s in ("lambda-sync", "lambda-async")
+}
+glue_name = NAME + "-test-glue"
+glue_arn = f"arn:aws:glue:{REGION}:{ACCOUNT}:job/{glue_name}"
+test_family = NAME + "-test-ecs"
+test_task = f"arn:aws:ecs:{REGION}:{ACCOUNT}:task-definition/{test_family}:1"
+cluster_arn = f"arn:aws:ecs:{REGION}:{ACCOUNT}:cluster/{CLUSTER}"
+test_sg = "sg-0b99c985d1e0a6cb0"
 
 
 def policy(statements):
@@ -50,21 +61,19 @@ def allow(actions, resources):
     return {"Effect": "Allow", "Action": actions, "Resource": resources}
 
 
-def role(name, statements):
+def role(name, statements, principal="ecs-tasks"):
     role_name = NAME + "-" + name
-    trust = policy(
-        [
-            {
-                "Effect": "Allow",
-                "Principal": {"Service": "ecs-tasks.amazonaws.com"},
-                "Action": "sts:AssumeRole",
-                "Condition": {
-                    "StringEquals": {"aws:SourceAccount": ACCOUNT},
-                    "ArnLike": {"aws:SourceArn": f"arn:aws:ecs:{REGION}:{ACCOUNT}:*"},
-                },
-            }
-        ]
-    )
+    statement = {
+        "Effect": "Allow",
+        "Principal": {"Service": principal + ".amazonaws.com"},
+        "Action": "sts:AssumeRole",
+    }
+    if principal == "ecs-tasks":
+        statement["Condition"] = {
+            "StringEquals": {"aws:SourceAccount": ACCOUNT},
+            "ArnLike": {"aws:SourceArn": f"arn:aws:ecs:{REGION}:{ACCOUNT}:*"},
+        }
+    trust = policy([statement])
     try:
         iam.create_role(RoleName=role_name, AssumeRolePolicyDocument=trust, Tags=tag_list)
     except iam.exceptions.EntityAlreadyExistsException:
@@ -126,7 +135,37 @@ def setup():
             ),
         },
     )["QueueUrl"]
+    configure_events(url)
+    setup_batch(execution)
+
+
+def configure_events(url):
     rules = {
+        "lambda-async": {
+            "source": ["lambda"],
+            "detail-type": [
+                "Lambda Function Invocation Result - Success",
+                "Lambda Function Invocation Result - Failure",
+            ],
+            "detail": {
+                "requestContext": {
+                    "functionArn": [
+                        functions["lambda-async"],
+                        {"prefix": functions["lambda-async"] + ":"},
+                    ]
+                }
+            },
+        },
+        "glue": {
+            "source": ["aws.glue"],
+            "detail-type": ["Glue Job State Change"],
+            "detail": {"jobName": [glue_name]},
+        },
+        "ecs": {
+            "source": ["aws.ecs"],
+            "detail-type": ["ECS Task State Change"],
+            "detail": {"clusterArn": [cluster_arn], "taskDefinitionArn": [test_task]},
+        },
         "batch": {
             "source": ["aws.batch"],
             "detail-type": ["Batch Job State Change"],
@@ -157,6 +196,9 @@ def setup():
         if result["FailedEntryCount"]:
             raise RuntimeError(result["FailedEntries"])
     sqs.set_queue_attributes(QueueUrl=url, Attributes={"Policy": policy(statements)})
+
+
+def setup_batch(execution):
     if not batch.describe_compute_environments(computeEnvironments=[NAME])["computeEnvironments"]:
         batch.create_compute_environment(
             computeEnvironmentName=NAME,

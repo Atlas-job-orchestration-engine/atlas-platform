@@ -41,7 +41,9 @@ def main():
     try:
         distribution = ssm.get_parameter(Name="/atlas/pilot/edge/distribution")["Parameter"]["Value"]
     except ssm.exceptions.ParameterNotFound:
-        print("::warning::No CloudFront distribution. Private S3 assets synced. Check account verification.")
+        print(
+            "::warning::No CloudFront distribution. Private S3 assets synced. Check account verification."
+        )
         return
     if (
         changed

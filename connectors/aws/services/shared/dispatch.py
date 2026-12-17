@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 
 import boto3
 from botocore.config import Config
@@ -13,6 +14,17 @@ from .contracts import (
     validate_job,
 )
 from .runtime import consume, get, publish, put, trace
+
+
+@dataclass(frozen=True)
+class Completion:
+    native: str
+    status: str
+    raw: str
+
+
+class Rejected(Exception):
+    """AWS explicitly declined the request without launching work."""
 
 
 def client(service, aws):
@@ -54,10 +66,36 @@ def dispatch(mode, submit, cmd, message_key):
             trace(cmd, mode, "DynamoDB target loaded. Submitting to AWS")
             try:
                 native = submit(job["aws"], cmd["attemptId"])
-                result = observation(cmd, "SUBMITTED", "AWS_ADAPTER", native, 1, native, "SUBMITTED")
+                if isinstance(native, Completion):
+                    result = [
+                        observation(
+                            cmd,
+                            "SUBMITTED",
+                            "AWS_ADAPTER",
+                            native.native,
+                            1,
+                            native.native,
+                            "SUBMITTED",
+                        ),
+                        observation(
+                            cmd,
+                            native.status,
+                            "AWS_LAMBDA_RESPONSE",
+                            native.native,
+                            2,
+                            native.native,
+                            native.raw,
+                        ),
+                    ]
+                else:
+                    result = observation(
+                        cmd, "SUBMITTED", "AWS_ADAPTER", native, 1, native, "SUBMITTED"
+                    )
+            except Rejected as error:
+                result = observation(cmd, "FAILED", "AWS_ADAPTER", str(error), 1)
             except PermissionError:
                 result = observation(cmd, "FAILED", "AWS_ADAPTER", "ROLE_MISMATCH", 1)
-            except (ClientError, BotoCoreError, KeyError) as error:
+            except (ClientError, BotoCoreError, KeyError, ValueError) as error:
                 logging.exception("Native submission failed")
                 code = type(error).__name__
                 status = "UNKNOWN"
@@ -67,17 +105,25 @@ def dispatch(mode, submit, cmd, message_key):
                         status = "FAILED"
                 result = observation(cmd, status, "AWS_ADAPTER", code, 1)
         put(pk, "RESULT", result)
-    if not get(pk, "PUBLISHED"):
-        publish(cmd, result)
-        put(pk, "PUBLISHED", True)
+    for index, event in enumerate(result if isinstance(result, list) else [result]):
+        marker = "PUBLISHED" if not index else "PUBLISHED#TERMINAL"
+        if get(pk, marker):
+            continue
+        publish(cmd, event)
+        put(pk, marker, True)
         trace(
             cmd,
             mode,
-            "Submission result: " + result["executionStatus"],
-            nativeId=result["nativeExecutionId"],
+            ("Invocation result: " if index else "Submission result: ") + event["executionStatus"],
+            nativeId=event["nativeExecutionId"],
         )
-    if result["executionStatus"] == "SUBMITTED":
-        put("NATIVE#" + result["nativeExecutionId"], "REQUEST", cmd)
+    if not isinstance(result, list) and result["executionStatus"] == "SUBMITTED":
+        native_key = (
+            "lambda-async/" + cmd["attemptId"]
+            if mode == "lambda-async"
+            else result["nativeExecutionId"]
+        )
+        put("NATIVE#" + native_key, "REQUEST", cmd)
 
 
 def run(mode, submit):

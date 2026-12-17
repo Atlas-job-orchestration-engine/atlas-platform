@@ -6,6 +6,9 @@ from pathlib import Path
 
 import boto3
 from flask import Flask, jsonify, request, send_from_directory
+from waitress import serve
+from werkzeug.wrappers import Response
+
 from shared.contracts import (
     COMMAND,
     OBSERVED,
@@ -19,8 +22,6 @@ from shared.contracts import (
 )
 from shared.contracts import request as make_command
 from shared.runtime import consume, get, put, rows, send, trace
-from waitress import serve
-from werkzeug.wrappers import Response
 
 app = Flask(__name__, static_folder="public", static_url_path="/assets")
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024

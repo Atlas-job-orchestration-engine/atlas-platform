@@ -3,6 +3,8 @@
 import json
 import os
 import unittest
+from importlib import import_module
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -12,7 +14,7 @@ from connector import main as connector
 from console import main as console
 from observer import main as observer
 from shared import dispatch
-from shared.contracts import internal, job_id, key, now, request
+from shared.contracts import ROUTES, internal, job_id, key, now, request
 
 
 class FlowTest(unittest.TestCase):
@@ -34,6 +36,23 @@ class FlowTest(unittest.TestCase):
                 "configuration": {"documentName": "AWS-RunShellScript"},
             },
         }
+        for mode, config in {
+            "lambda-sync": {"invocationType": "RequestResponse"},
+            "lambda-async": {"invocationType": "Event"},
+            "glue": {"jobName": "demo"},
+            "ecs": {
+                "clusterArn": "cluster",
+                "container": "probe",
+                "subnets": ["subnet"],
+                "securityGroup": "group",
+            },
+        }.items():
+            targets[mode] = {
+                "accountId": "123",
+                "region": "ap-south-1",
+                "resourceArn": "arn-" + mode,
+                "configuration": config,
+            }
         self.enterContext(patch.dict(os.environ, TARGETS=json.dumps(targets)))
         for module in (connector, console, dispatch, observer):
             for name, func in {
@@ -80,7 +99,7 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(self.web.get("/api/jobs", base_url="https://other.example").status_code, 403)
 
     def test_registration_and_preview(self):
-        self.assertEqual(len(self.web.get("/api/jobs").get_json()), 2)
+        self.assertEqual(len(self.web.get("/api/jobs").get_json()), 6)
         self.assertEqual(self.post("/api/jobs", self.jobs).status_code, 200)
         self.assertEqual(
             self.post("/api/jobs", dict(self.jobs[0], effectivePriority="CHANGED")).status_code, 400
@@ -100,7 +119,7 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(self.post(url, {}).status_code, 200)
             self.assertEqual(self.post(url, {}).status_code, 409)
             self.send.assert_called_with("EXTERNAL", preview["topic"], cmd, cmd)
-        self.assertEqual(self.send.call_count, 2)
+        self.assertEqual(self.send.call_count, 6)
 
     def test_invalid_command_and_missing_job(self):
         connector.route(self.cmd, "wrong-key")
@@ -111,7 +130,7 @@ class FlowTest(unittest.TestCase):
         self.send.assert_not_called()
 
     def test_dispatch_isolated_and_idempotent(self):
-        for mode, job in zip(("batch", "ec2-ssm"), self.jobs):
+        for mode, job in zip(ROUTES.values(), self.jobs, strict=True):
             cmd = request(job)
             connector.route(cmd, key(cmd))
             self.send.assert_called_with("INTERNAL", internal(mode), cmd, cmd)
@@ -121,7 +140,115 @@ class FlowTest(unittest.TestCase):
             for _ in range(2):
                 dispatch.dispatch(mode, submit, cmd, key(cmd))
             submit.assert_called_once_with(job["aws"], cmd["attemptId"])
-            self.assertEqual(self.get("NATIVE#" + mode + "-id", "REQUEST"), cmd)
+            native = "lambda-async/" + cmd["attemptId"] if mode == "lambda-async" else mode + "-id"
+            self.assertEqual(self.get("NATIVE#" + native, "REQUEST"), cmd)
+
+    def adapter(self, mode):
+        job = next(j for j in self.jobs if ROUTES[j["jobType"]] == mode)
+        cmd = request(job)
+        self.put("RUN#" + cmd["jobRunId"], "COMMAND", cmd)
+        module = import_module(mode + ".main")
+        api = self.enterContext(patch.object(module, "client")).return_value
+        return api, cmd, lambda: dispatch.dispatch(mode, module.submit, cmd, key(cmd))
+
+    def event(self, source, kind, detail):
+        return {
+            "time": now(),
+            "source": source,
+            "detail-type": kind,
+            "id": "event-1",
+            "account": "123",
+            "region": "ap-south-1",
+            "detail": detail,
+        }
+
+    def test_lambda_sync_response_and_function_error(self):
+        for error in (False, True):
+            api, cmd, invoke = self.adapter("lambda-sync")
+            body = {"attemptId": cmd["attemptId"], "requestId": "r1"}
+            response = {
+                "StatusCode": 200,
+                "ResponseMetadata": {"RequestId": "r1"},
+                "Payload": BytesIO(json.dumps(body).encode()),
+            }
+            if error:
+                response["FunctionError"] = "Unhandled"
+            api.invoke.return_value = response
+            invoke()
+            invoke()
+            api.invoke.assert_called_once()
+            self.assertEqual(api.invoke.call_args.kwargs["InvocationType"], "RequestResponse")
+            self.assertEqual(self.published[-1]["executionStatus"], "FAILED" if error else "SUCCEEDED")
+            self.assertEqual(self.published[-1]["observationSequence"], 2)
+
+    def test_async_destination_only_completes_matching_attempt(self):
+        for success in (True, False):
+            api, cmd, invoke = self.adapter("lambda-async")
+            api.invoke.return_value = {"StatusCode": 202, "ResponseMetadata": {"RequestId": "invoke"}}
+            invoke()
+            self.assertEqual(api.invoke.call_args.kwargs["InvocationType"], "Event")
+            self.assertEqual(self.published[-1]["executionStatus"], "SUBMITTED")
+            detail = {
+                "requestPayload": {"attemptId": "other"},
+                "responseContext": {},
+                "requestContext": {
+                    "requestId": "execution",
+                    "functionArn": "arn-lambda-async:$LATEST",
+                    "condition": "Success" if success else "RetriesExhausted",
+                },
+            }
+            event = self.event(
+                "lambda",
+                "Lambda Function Invocation Result - " + ("Success" if success else "Failure"),
+                detail,
+            )
+            self.assertFalse(observer.forward(event))
+            detail["requestPayload"]["attemptId"] = cmd["attemptId"]
+            self.assertTrue(observer.forward(event))
+            self.assertEqual(
+                self.published[-1]["executionStatus"], "SUCCEEDED" if success else "FAILED"
+            )
+
+    def test_glue_completion(self):
+        api, cmd, invoke = self.adapter("glue")
+        api.start_job_run.return_value = {"JobRunId": "jr_test"}
+        invoke()
+        api.start_job_run.assert_called_once_with(
+            JobName="demo", Arguments={"--atlas_attempt": cmd["attemptId"]}
+        )
+        event = self.event(
+            "aws.glue",
+            "Glue Job State Change",
+            {"jobName": "demo", "jobRunId": "jr_test", "state": "SUCCEEDED"},
+        )
+        self.assertTrue(observer.forward(event))
+        self.assertEqual(self.published[-1]["executionStatus"], "SUCCEEDED")
+
+    def test_task_response_and_container_exit(self):
+        api, cmd, invoke = self.adapter("ecs")
+        api.run_task.return_value = {"tasks": [], "failures": [{"reason": "Capacity"}]}
+        invoke()
+        self.assertEqual(self.published[-1]["executionStatus"], "FAILED")
+        for code in (0, 1, None):
+            api, cmd, invoke = self.adapter("ecs")
+            native = "task-" + str(code)
+            api.run_task.return_value = {"tasks": [{"taskArn": native}]}
+            invoke()
+            self.assertEqual(api.run_task.call_args.kwargs["clientToken"], cmd["attemptId"])
+            detail = {
+                "clusterArn": "cluster",
+                "taskDefinitionArn": "arn-ecs",
+                "taskArn": native,
+                "startedBy": cmd["attemptId"],
+                "version": 9,
+                "lastStatus": "STOPPED",
+                "stopCode": "EssentialContainerExited",
+                "containers": [{"name": "probe", "exitCode": code}],
+            }
+            self.assertTrue(observer.forward(self.event("aws.ecs", "ECS Task State Change", detail)))
+            self.assertEqual(
+                self.published[-1]["executionStatus"], "SUCCEEDED" if code == 0 else "FAILED"
+            )
 
     def test_event_race_redelivery_and_identity(self):
         cmd = self.cmd

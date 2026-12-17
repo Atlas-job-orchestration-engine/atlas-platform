@@ -7,7 +7,14 @@ from datetime import datetime, timedelta, timezone
 
 COMMAND = "atlas.execution.command.aws.v1"
 OBSERVED = "atlas.execution.observed.aws.v1"
-ROUTES = {"AWS_BATCH_JOB": "batch", "EC2_SSM_COMMAND": "ec2-ssm"}
+ROUTES = {
+    "AWS_BATCH_JOB": "batch",
+    "EC2_SSM_COMMAND": "ec2-ssm",
+    "LAMBDA_SYNC": "lambda-sync",
+    "LAMBDA_ASYNC": "lambda-async",
+    "GLUE_ETL_JOB": "glue",
+    "ECS_RUN_TASK": "ecs",
+}
 TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED", "TIMED_OUT"}
 IDENTITY = (
     "tenantId",
@@ -46,7 +53,12 @@ def target(mode):
 def validate_job(job):
     if not isinstance(job, dict) or job.get("schemaVersion") != 1:
         raise ValueError("Use a version 1 job object.")
-    allowed = set(IDENTITY + LABELS) | {"schemaVersion", "aws", "parameters", "submissionDeadlineSeconds"}
+    allowed = set(IDENTITY + LABELS) | {
+        "schemaVersion",
+        "aws",
+        "parameters",
+        "submissionDeadlineSeconds",
+    }
     if job.keys() != allowed:
         raise ValueError("Check these job fields: " + ", ".join(sorted(job.keys() ^ allowed)))
     for field in IDENTITY + LABELS:

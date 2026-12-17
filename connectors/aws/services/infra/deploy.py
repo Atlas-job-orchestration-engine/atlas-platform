@@ -13,6 +13,7 @@ from pilot import (
     ACCOUNT,
     CLUSTER,
     COMMAND,
+    EXTRA,
     GROUP,
     INTERNAL,
     MAIN,
@@ -26,10 +27,15 @@ from pilot import (
     TABLE,
     WORK,
     allow,
+    cluster_arn,
     clusters,
+    configure_events,
     definition,
     ecr,
     ecs,
+    functions,
+    glue_arn,
+    glue_name,
     group,
     instance_arn,
     kafka,
@@ -38,6 +44,9 @@ from pilot import (
     role,
     sqs,
     table_arn,
+    tag_list,
+    test_sg,
+    test_task,
 )
 
 
@@ -47,7 +56,32 @@ def task_role(service):
 
 def targets():
     common = {"accountId": ACCOUNT, "region": REGION}
+
+    def binding(name, arn, config):
+        return {
+            **common,
+            "roleArn": task_role(name),
+            "credentialRef": "ecs-task-role",
+            "resourceArn": arn,
+            "configuration": config,
+        }
+
     return {
+        "lambda-sync": binding(
+            "lambda-sync", functions["lambda-sync"], {"invocationType": "RequestResponse"}
+        ),
+        "lambda-async": binding("lambda-async", functions["lambda-async"], {"invocationType": "Event"}),
+        "glue": binding("glue", glue_arn, {"jobName": glue_name}),
+        "ecs": binding(
+            "ecs",
+            test_task,
+            {
+                "clusterArn": cluster_arn,
+                "subnets": SUBNETS,
+                "securityGroup": test_sg,
+                "container": "probe",
+            },
+        ),
         "batch": {
             **common,
             "roleArn": task_role("batch"),
@@ -173,7 +207,19 @@ def permissions(service, clusters_by_name):
                     [queue_arn, definition, f"arn:aws:batch:{REGION}:{ACCOUNT}:job/*"],
                 )
             )
-        else:
+        elif service in functions:
+            statements.append(allow("lambda:InvokeFunction", functions[service]))
+        elif service == "glue":
+            statements.append(allow("glue:StartJobRun", glue_arn))
+        elif service == "ecs":
+            task = allow("ecs:RunTask", test_task)
+            task["Condition"] = {"ArnEquals": {"ecs:cluster": cluster_arn}}
+            execution = allow("iam:PassRole", task_role("execution"))
+            execution["Condition"] = {
+                "StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}
+            }
+            statements.extend([task, execution])
+        elif service == "ec2-ssm":
             statements.append(
                 allow(
                     "ssm:SendCommand",
@@ -183,10 +229,10 @@ def permissions(service, clusters_by_name):
     return role(service, statements), env
 
 
-def deploy(service, image):
+def deploy(service, image, bootstrap=False):
     family = NAME + "-" + service
     current = clusters()
-    while service in ("connector", "batch", "ec2-ssm") and current[INTERNAL]["State"] == "CREATING":
+    while (service == "connector" or service in WORK) and current[INTERNAL]["State"] == "CREATING":
         time.sleep(30)
         current = clusters()
     arn, env = permissions(service, current)
@@ -220,7 +266,7 @@ def deploy(service, image):
     options = dict(
         cluster=CLUSTER,
         taskDefinition=revision,
-        desiredCount=1,
+        desiredCount=0 if bootstrap else 1,
         enableExecuteCommand=service == "console",
         deploymentConfiguration={
             "deploymentCircuitBreaker": {"enable": True, "rollback": True},
@@ -237,6 +283,8 @@ def deploy(service, image):
     )
     existing = ecs.describe_services(cluster=CLUSTER, services=[family])["services"]
     if existing and existing[0]["status"] == "ACTIVE":
+        if bootstrap:
+            return
         # Retain the console's dedicated ingress group and any operator scaling.
         options.pop("networkConfiguration")
         options.pop("desiredCount")
@@ -244,6 +292,26 @@ def deploy(service, image):
     else:
         ecs.create_service(serviceName=family, launchType="FARGATE", **options)
     print("Deployed", revision, flush=True)
+
+
+def bootstrap():
+    """Prepare inactive service slots. Only the Actions release starts containers."""
+    for service in EXTRA:
+        repository = NAME + "/" + service
+        try:
+            ecr.create_repository(
+                repositoryName=repository, imageTagMutability="IMMUTABLE", tags=tag_list
+            )
+        except ecr.exceptions.RepositoryAlreadyExistsException:
+            pass
+        family = NAME + "-" + service
+        existing = ecs.describe_services(cluster=CLUSTER, services=[family])["services"]
+        if existing and existing[0]["status"] == "ACTIVE":
+            permissions(service, clusters())
+        else:
+            deploy(service, REGISTRY + "/" + repository + ":bootstrap", bootstrap=True)
+    permissions("connector", clusters())
+    configure_events(sqs.get_queue_url(QueueName=QUEUE)["QueueUrl"])
 
 
 def main(services):
@@ -264,4 +332,7 @@ def main(services):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    if sys.argv[1:] == ["--bootstrap-adapters"]:
+        bootstrap()
+    else:
+        main(sys.argv[1:])

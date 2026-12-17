@@ -1,10 +1,13 @@
 """Reconcile immutable images to existing pilot services without infrastructure admin access."""
 
 import hashlib
+import json
+import os
 import subprocess
 from pathlib import Path
 
-from pilot import CLUSTER, NAME, REGISTRY, SERVICES, ecr, ecs
+from deploy import targets
+from pilot import CLUSTER, NAME, REGISTRY, SERVICES, WORK, ecr, ecs
 from rollout import wait_for_release
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,8 +68,12 @@ def describe(names):
 
 
 def main():
-    names = {NAME + "-" + s: s for s in SERVICES}
+    selected = os.getenv("RELEASE_SERVICE") or "all"
+    if selected != "all" and selected not in SERVICES:
+        raise ValueError("Unknown service")
+    names = {NAME + "-" + s: s for s in SERVICES if selected in ("all", s)}
     revisions = {}
+    starting = set()
     states = describe(list(names))
     # Prepare the whole release before updating any service.
     for family, service in names.items():
@@ -77,17 +84,28 @@ def main():
         if task["family"] != family or len(containers) != 1 or containers[0]["name"] != service:
             raise RuntimeError("Unrecognized service configuration: " + family)
         desired = image(service)
-        if containers[0]["image"] == desired:
+        if (
+            containers[0]["image"] == REGISTRY + "/" + NAME + "/" + service + ":bootstrap"
+            and not states[family]["desiredCount"]
+        ):
+            starting.add(family)
+        settings = next(entry for entry in containers[0]["environment"] if entry["name"] == "TARGETS")
+        bindings = targets()
+        if service in WORK:
+            bindings = {service: bindings[service]}
+        if containers[0]["image"] == desired and json.loads(settings["value"]) == bindings:
             print(family, "unchanged", flush=True)
             revisions[family] = task["taskDefinitionArn"]
             continue
         containers[0]["image"] = desired
+        settings["value"] = json.dumps(bindings)
         attrs = ecs.meta.service_model.operation_model("RegisterTaskDefinition").input_shape.members
         new = ecs.register_task_definition(**{k: v for k, v in task.items() if k in attrs})
         revisions[family] = new["taskDefinition"]["taskDefinitionArn"]
     for family, revision in revisions.items():
         if states[family]["taskDefinition"] != revision:
-            ecs.update_service(cluster=CLUSTER, service=family, taskDefinition=revision)
+            options = {"desiredCount": 1} if family in starting else {}
+            ecs.update_service(cluster=CLUSTER, service=family, taskDefinition=revision, **options)
             print("Rolling out", revision, flush=True)
     wait_for_release(describe, revisions)
 

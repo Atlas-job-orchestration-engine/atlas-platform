@@ -182,8 +182,19 @@ el("add").onclick = () => {
   el("editor").showModal();
 };
 el("close").onclick = () => el("editor").close();
-el("batch").onclick = () => (el("source").value = pretty(templates[0]));
-el("ssm").onclick = () => (el("source").value = pretty(templates[1]));
+for (const [id, type] of Object.entries({
+  batch: "AWS_BATCH_JOB",
+  ssm: "EC2_SSM_COMMAND",
+  "lambda-sync": "LAMBDA_SYNC",
+  "lambda-async": "LAMBDA_ASYNC",
+  glue: "GLUE_ETL_JOB",
+  ecs: "ECS_RUN_TASK",
+})) {
+  el(id).onclick = () => {
+    el("source").value = pretty(templates.find((job) => job.jobType === type));
+    el("problem").textContent = "";
+  };
+}
 el("file").onchange = async (e) => {
   const file = e.target.files[0];
   if (file) el("source").value = await file.text();

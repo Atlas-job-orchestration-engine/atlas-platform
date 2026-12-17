@@ -5,6 +5,12 @@ on:
   pull_request:
     paths: ['services/**', '.github/workflows/delivery.yml']
   workflow_dispatch:
+    inputs:
+      service:
+        description: Service to reconcile
+        type: choice
+        default: all
+        options: [all, connector, console, observer, batch, ec2-ssm, lambda-sync, lambda-async, glue, ecs]
 
 permissions:
   contents: read
@@ -74,6 +80,9 @@ jobs:
           allowed-account-ids: '117889972903'
       - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
       - name: Reconcile ARM64 services and verify ECS stability
+        env:
+          RELEASE_SERVICE: ${{ inputs.service || 'all' }}
         run: python infra/release.py
       - name: Publish private assets and invalidate CloudFront
+        if: inputs.service == '' || inputs.service == 'all' || inputs.service == 'console'
         run: python infra/publish.py

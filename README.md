@@ -36,7 +36,7 @@ Build one worker and its Maven dependencies with `mvn -pl :atlas-aws-glue -am ve
 
 Read the [attached development standard](connector-platform/contracts/docs/Atlas_Universal_Connector_Development_Standard.md) and the [AWS worker guide](connectors/aws/docs/README.md). The [AWS route inventory](connectors/aws/docs/route-inventory.md) describes the AWS-specific proposal for topics and worker identity. The [contribution guide](CONTRIBUTING.md) lists the handoff expected for each adapter.
 
-The Java applications support local simulation. The deployed Mumbai pilot uses independent Python services for Batch and EC2/SSM. The Snowflake directory is a team handoff.
+The Java applications support local simulation. The deployed Mumbai pilot uses independent Python services for Batch, EC2/SSM, Lambda Sync, Lambda Async, Glue and ECS. The Snowflake directory is a team handoff.
 
 ## CI and image packaging
 

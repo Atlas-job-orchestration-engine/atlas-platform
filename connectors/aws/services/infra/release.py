@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 from pilot import CLUSTER, NAME, REGISTRY, SERVICES, ecr, ecs
+from rollout import wait_for_release
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -88,17 +89,7 @@ def main():
         if states[family]["taskDefinition"] != revision:
             ecs.update_service(cluster=CLUSTER, service=family, taskDefinition=revision)
             print("Rolling out", revision, flush=True)
-    ecs.get_waiter("services_stable").wait(
-        cluster=CLUSTER, services=list(names), WaiterConfig={"Delay": 10, "MaxAttempts": 90}
-    )
-    for family, state in describe(list(names)).items():
-        if (
-            state["taskDefinition"] != revisions[family]
-            or not state["runningCount"]
-            or state["deployments"][0]["rolloutState"] != "COMPLETED"
-        ):
-            raise RuntimeError(f"{family} rolled back or failed to stabilize")
-        print("Verified", revisions[family], flush=True)
+    wait_for_release(describe, revisions)
 
 
 if __name__ == "__main__":

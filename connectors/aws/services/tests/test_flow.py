@@ -6,12 +6,13 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from werkzeug.test import Client
+
 from connector import main as connector
 from console import main as console
 from observer import main as observer
 from shared import dispatch
 from shared.contracts import internal, job_id, key, now, request
-from werkzeug.test import Client
 
 
 class FlowTest(unittest.TestCase):

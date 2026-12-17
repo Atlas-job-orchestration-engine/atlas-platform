@@ -1,0 +1,12 @@
+# The locally filled ECS registration belongs to the operator. Share ecs.blank.json.
+/ecs.json
+/ecs.local.json
+/local-iam/
+
+# The locally filled Batch registration belongs to the operator. Share batch.blank.json.
+/batch.json
+/batch.local.json
+
+# The locally filled SSM registrations belong to the operator. Share ec2-ssm.blank.json.
+/ec2-ssm.json
+/ec2-ssm.local.json

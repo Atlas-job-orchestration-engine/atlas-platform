@@ -1,0 +1,83 @@
+name: Worker image release
+
+on:
+  push:
+    tags:
+      - 'aws-*-v*'
+  workflow_dispatch:
+    inputs:
+      worker:
+        description: AWS worker to package
+        type: choice
+        required: true
+        options:
+          - batch
+          - ec2-ssm
+          - lambda-sync
+          - lambda-async
+          - glue
+          - ecs
+      version:
+        description: Image version such as 0.1.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: worker-images
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+      - name: Assemble standalone Java workspace
+        run: cd source && .github/workspace.sh "$GITHUB_WORKSPACE"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Validate release identifier
+        id: release
+        env:
+          INPUT_WORKER: ${{ inputs.worker }}
+          INPUT_VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pattern='^(batch|ec2-ssm|lambda-sync|lambda-async|glue|ecs)$'
+          version_pattern='^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9._-]+)?$'
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^aws-(batch|ec2-ssm|lambda-sync|lambda-async|glue|ecs)-v(.+)$ ]]
+            worker="${BASH_REMATCH[1]}"
+            version="${BASH_REMATCH[2]}"
+          else
+            worker="$INPUT_WORKER"
+            version="$INPUT_VERSION"
+          fi
+          [[ "$worker" =~ $pattern && "$version" =~ $version_pattern ]]
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/aws-$worker:$version"
+          printf 'worker=%s\nimage=%s\n' "$worker" "$image" >> "$GITHUB_OUTPUT"
+      - name: Verify worker and dependencies
+        env:
+          WORKER: ${{ steps.release.outputs.worker }}
+        run: mvn -B -ntp -pl ":atlas-aws-$WORKER" -am verify
+      - name: Build and publish image
+        env:
+          WORKER: ${{ steps.release.outputs.worker }}
+          IMAGE: ${{ steps.release.outputs.image }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -f "connectors/aws/workers/$WORKER/Dockerfile" -t "$IMAGE" .
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          docker buildx imagetools inspect "$IMAGE" | tee /tmp/atlas-worker-image-inspect.txt
+          digest="$(awk '/^Digest:/ { print $2; exit }' /tmp/atlas-worker-image-inspect.txt)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'Worker image digest: `%s@%s`\n' "${IMAGE%:*}" "$digest" >> "$GITHUB_STEP_SUMMARY"

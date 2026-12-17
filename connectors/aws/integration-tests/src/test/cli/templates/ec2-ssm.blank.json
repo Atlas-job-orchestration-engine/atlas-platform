@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "jobType": "EC2_SSM_COMMAND",
+  "tenantId": "",
+  "applicationId": "",
+  "nodeId": "",
+  "jobDefinitionVersion": 1,
+  "effectivePriority": "STANDARD",
+  "submissionDeadlineSeconds": 300,
+  "targetRef": "",
+  "targetVersion": 1,
+  "parameterSchemaRef": "",
+  "observationPolicyRef": "",
+  "exitCriteriaRef": "",
+  "parameters": {},
+  "simulationScenario": "succeed",
+  "aws": {
+    "credentialRef": "",
+    "accountId": "",
+    "region": "",
+    "sourceRoleArn": "",
+    "roleArn": "",
+    "externalIdRef": null,
+    "resourceArn": "",
+    "configuration": {
+      "documentName": "AWS-RunShellScript",
+      "documentVersion": "1",
+      "pluginName": "aws:runShellScript",
+      "template": "sleep-15",
+      "eventQueueArn": ""
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "jobType": "LAMBDA_SYNC",
+  "tenantId": "",
+  "applicationId": "",
+  "nodeId": "",
+  "jobDefinitionVersion": 1,
+  "effectivePriority": "STANDARD",
+  "submissionDeadlineSeconds": 300,
+  "targetRef": "",
+  "targetVersion": 1,
+  "parameterSchemaRef": "",
+  "observationPolicyRef": "",
+  "exitCriteriaRef": "",
+  "parameters": {
+    "businessDate": "",
+    "dryRun": true
+  },
+  "simulationScenario": "succeed",
+  "aws": {
+    "credentialRef": "",
+    "accountId": "",
+    "region": "",
+    "sourceRoleArn": "",
+    "roleArn": "",
+    "externalIdRef": null,
+    "resourceArn": "",
+    "configuration": {
+      "invokeTimeoutSeconds": 15,
+      "evidenceTimeoutSeconds": 120,
+      "resultFields": []
+    }
+  }
+}

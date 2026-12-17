@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AWS target registration snapshot",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "tenantId",
+    "applicationId",
+    "targetRef",
+    "targetVersion",
+    "connectorType",
+    "jobType",
+    "integrationStrategy",
+    "credentialRef",
+    "nativeConfig",
+    "parameterSchemaRef",
+    "observationPolicyRef",
+    "exitCriteriaRef",
+    "route"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "tenantId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "applicationId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "targetRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "targetVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "connectorType": {
+      "const": "AWS"
+    },
+    "jobType": {
+      "enum": [
+        "AWS_BATCH_JOB",
+        "EC2_SSM_COMMAND",
+        "LAMBDA_SYNC",
+        "LAMBDA_ASYNC",
+        "GLUE_ETL_JOB",
+        "ECS_RUN_TASK"
+      ]
+    },
+    "integrationStrategy": {
+      "enum": [
+        "SIMULATION",
+        "NATIVE_API"
+      ]
+    },
+    "credentialRef": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "nativeConfig": {
+      "type": "object"
+    },
+    "parameterSchemaRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "observationPolicyRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "exitCriteriaRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "route": {
+      "type": "object",
+      "required": [
+        "workerId",
+        "routeVersion"
+      ],
+      "properties": {
+        "workerId": {
+          "enum": [
+            "aws-batch",
+            "aws-ec2-ssm",
+            "aws-lambda-sync",
+            "aws-lambda-async",
+            "aws-glue",
+            "aws-ecs"
+          ]
+        },
+        "routeVersion": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "integrationStrategy": {
+            "const": "NATIVE_API"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "credentialRef": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  ]
+}

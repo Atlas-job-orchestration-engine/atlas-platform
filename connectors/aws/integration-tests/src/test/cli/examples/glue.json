@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "jobType": "GLUE_ETL_JOB",
+  "tenantId": "finance",
+  "applicationId": "reconciliation",
+  "nodeId": "daily-report-glue",
+  "jobDefinitionVersion": 1,
+  "effectivePriority": "STANDARD",
+  "submissionDeadlineSeconds": 300,
+  "targetRef": "finance-glue",
+  "targetVersion": 1,
+  "parameterSchemaRef": "glue-parameters-v1",
+  "observationPolicyRef": "glue-evidence-v1",
+  "exitCriteriaRef": "finance-checks-v1",
+  "parameters": {},
+  "simulationScenario": "succeed"
+}

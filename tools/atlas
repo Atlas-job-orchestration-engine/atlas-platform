@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# The parent tracks real files. Only the connector's main branch deploys them.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dir=connectors/aws
+remote=https://github.com/Atlas-job-orchestration-engine/atlas-connector-aws.git
+function connector_git() { git -C "$dir" "$@"; }
+function stop_atlas() { echo "$*" >&2; exit 1; }
+
+if [[ "${1:-}" == attach ]]; then
+  [[ ! -e "$dir/.git" ]] || stop_atlas 'The connector is already attached.'
+  [[ -z "$(git status --porcelain -- "$dir")" ]] || stop_atlas 'Commit or save connector changes first.'
+  read -r pin tree < .aws-connector-revision
+  [[ "$pin" =~ ^[a-f0-9]{40}$ ]] || stop_atlas 'Invalid revision.'
+  git fetch "$remote" main
+  [[ "$(git rev-parse HEAD:$dir)" == "$(git rev-parse "$pin^{tree}")" ]] ||
+    stop_atlas 'Platform files differ from the recorded connector. Resolve before attaching.'
+  connector_git init -b main
+  connector_git remote add origin "$remote"
+  connector_git fetch origin main
+  connector_git update-ref refs/heads/main "$pin"
+  connector_git read-tree HEAD
+  connector_git branch --set-upstream-to=origin/main main
+  exit
+fi
+[[ -e "$dir/.git" ]] || stop_atlas 'Run ./tools/atlas attach once in a fresh platform clone.'
+[[ "$(connector_git remote get-url origin)" == "$remote" ]] || stop_atlas 'Check the connector origin.'
+case "${1:-status}" in
+  status)
+    git status -sb
+    connector_git status -sb
+    ;;
+  push)
+    [[ "$(git branch --show-current)" == main && "$(connector_git branch --show-current)" == main ]] ||
+      stop_atlas 'This command publishes main. Push feature branches from their own repository.'
+    [[ -z "$(connector_git status --porcelain)" ]] || stop_atlas 'Commit the connector changes first.'
+    git diff --cached --quiet || stop_atlas 'Commit staged platform changes separately first.'
+    git fetch origin main
+    git merge-base --is-ancestor origin/main HEAD || stop_atlas 'Integrate platform main first.'
+    connector_git push origin main
+    connector_git log -1 --format='%H %T' > .aws-connector-revision
+    git add -A -- "$dir" .aws-connector-revision
+    [[ "$(git rev-parse "$(git write-tree):$dir")" == "$(connector_git rev-parse 'HEAD^{tree}')" ]] ||
+      stop_atlas 'Platform index differs from the committed connector. Review the staged files.'
+    if ! git diff --cached --quiet; then
+      git commit -m "Sync AWS connector $(connector_git rev-parse --short HEAD)"
+    fi
+    git push origin main
+    ;;
+  *) stop_atlas 'Usage: ./tools/atlas [attach|status|push]' ;;
+esac

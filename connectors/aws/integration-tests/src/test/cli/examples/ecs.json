@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "jobType": "ECS_RUN_TASK",
+  "tenantId": "finance",
+  "applicationId": "reconciliation",
+  "nodeId": "daily-report-ecs",
+  "jobDefinitionVersion": 1,
+  "effectivePriority": "STANDARD",
+  "submissionDeadlineSeconds": 300,
+  "targetRef": "finance-ecs",
+  "targetVersion": 1,
+  "parameterSchemaRef": "ecs-parameters-v1",
+  "observationPolicyRef": "ecs-evidence-v1",
+  "exitCriteriaRef": "finance-checks-v1",
+  "parameters": {},
+  "simulationScenario": "succeed",
+  "aws": {
+    "credentialRef": "approved-ecs-role",
+    "accountId": "111122223333",
+    "region": "us-east-1",
+    "sourceRoleArn": "arn:aws:iam::444455556666:role/atlas-worker-ecs",
+    "roleArn": "arn:aws:iam::111122223333:role/atlas-ecs",
+    "externalIdRef": "ATLAS_EXTERNAL_ID",
+    "resourceArn": "arn:aws:ecs:us-east-1:111122223333:cluster/demo",
+    "configuration": {
+      "taskDefinitionArn": "arn:aws:ecs:us-east-1:111122223333:task-definition/demo:7",
+      "requiredContainers": [
+        "main",
+        "audit"
+      ],
+      "passRoleArns": [
+        "arn:aws:iam::111122223333:role/demo-execution"
+      ],
+      "subnets": [
+        "subnet-12345678"
+      ],
+      "securityGroups": [
+        "sg-12345678"
+      ],
+      "eventQueueArn": "arn:aws:sqs:us-east-1:111122223333:demo-events"
+    }
+  }
+}

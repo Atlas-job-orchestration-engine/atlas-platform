@@ -9,7 +9,24 @@
         <relativePath>../../../build-parent/pom.xml</relativePath>
     </parent>
     <artifactId>atlas-aws-integration-tests</artifactId>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${aws.sdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
     <dependencies>
+        <dependency>
+            <groupId>io.atlas.platform</groupId>
+            <artifactId>atlas-aws-lambda-common</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>io.atlas.platform</groupId>
             <artifactId>atlas-routing-and-intake</artifactId>
@@ -26,6 +43,12 @@
             <groupId>io.atlas.platform</groupId>
             <artifactId>atlas-connector-testkit</artifactId>
             <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.msk</groupId>
+            <artifactId>aws-msk-iam-auth</artifactId>
+            <version>2.3.2</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

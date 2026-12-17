@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "jobType": "GLUE_ETL_JOB",
+  "tenantId": "",
+  "applicationId": "",
+  "nodeId": "",
+  "jobDefinitionVersion": 1,
+  "effectivePriority": "STANDARD",
+  "submissionDeadlineSeconds": 300,
+  "targetRef": "",
+  "targetVersion": 1,
+  "parameterSchemaRef": "",
+  "observationPolicyRef": "",
+  "exitCriteriaRef": "",
+  "parameters": {},
+  "simulationScenario": "succeed"
+}

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>io.atlas.platform</groupId>
+        <artifactId>atlas-platform-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>build-parent/pom.xml</relativePath>
+    </parent>
+    <artifactId>atlas-platform-reactor</artifactId>
+    <packaging>pom</packaging>
+    <modules>
+        <module>build-parent</module>
+        <module>connector-platform/contracts</module>
+        <module>connector-platform/testkit</module>
+        <module>connector-platform/worker-runtime</module>
+        <module>atlas-execution-coordinator/routing-and-intake</module>
+        <module>connectors/aws/common/auth</module>
+        <module>connectors/aws/common/event-support</module>
+        <module>connectors/aws/common/lambda</module>
+        <module>connectors/aws/workers/batch</module>
+        <module>connectors/aws/workers/ec2-ssm</module>
+        <module>connectors/aws/workers/lambda-sync</module>
+        <module>connectors/aws/workers/lambda-async</module>
+        <module>connectors/aws/workers/glue</module>
+        <module>connectors/aws/workers/ecs</module>
+        <module>connectors/aws/integration-tests</module>
+    </modules>
+</project>

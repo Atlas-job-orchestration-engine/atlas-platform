@@ -4,6 +4,10 @@ Atlas Platform is the team workspace for developing execution connectors. Atlas 
 
 ## Repository
 
+The platform and AWS connector have separate Git histories in the same working directory. See [pushing changes and running deployments](DELIVERY.md) before changing branches or updating the connector.
+
+Use the [AWS connector pilot](connectors/aws/services/README.md) to register and run AWS jobs through the private ECS console or CLI. It uses two MSK clusters and a DynamoDB registry.
+
 | Path | Purpose |
 | --- | --- |
 | [connector-platform/contracts](connector-platform/contracts) | Proposed v1 schemas, Java ports and fixtures |
@@ -32,7 +36,7 @@ Build one worker and its Maven dependencies with `mvn -pl :atlas-aws-glue -am ve
 
 Read the [attached development standard](connector-platform/contracts/docs/Atlas_Universal_Connector_Development_Standard.md) and the [AWS worker guide](connectors/aws/docs/README.md). The [AWS route inventory](connectors/aws/docs/route-inventory.md) describes the AWS-specific proposal for topics and worker identity. The [contribution guide](CONTRIBUTING.md) lists the handoff expected for each adapter.
 
-The six worker artifacts are simulator starters. The simulator profile is explicit. Native AWS submit, observation, cancellation, authenticated event ingress, and Atlas coordinator integration are tracked work. The Snowflake directory is a team handoff. AWS resource deployment and native execution require approved environments.
+The Java applications support local simulation. The deployed Mumbai pilot uses independent Python services for Batch and EC2/SSM. The Snowflake directory is a team handoff.
 
 ## CI and image packaging
 

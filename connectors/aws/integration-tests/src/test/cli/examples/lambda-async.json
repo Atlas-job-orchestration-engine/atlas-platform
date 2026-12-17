@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "jobType": "LAMBDA_ASYNC",
+  "tenantId": "finance",
+  "applicationId": "reconciliation",
+  "nodeId": "daily-report-lambda-async",
+  "jobDefinitionVersion": 1,
+  "effectivePriority": "STANDARD",
+  "submissionDeadlineSeconds": 300,
+  "targetRef": "finance-lambda-async",
+  "targetVersion": 1,
+  "parameterSchemaRef": "lambda-async-parameters-v1",
+  "observationPolicyRef": "lambda-async-evidence-v1",
+  "exitCriteriaRef": "finance-checks-v1",
+  "parameters": {
+    "businessDate": "2026-12-16",
+    "dryRun": true
+  },
+  "simulationScenario": "succeed",
+  "aws": {
+    "credentialRef": "approved-lambda-async-role",
+    "accountId": "111122223333",
+    "region": "us-east-1",
+    "sourceRoleArn": "arn:aws:iam::444455556666:role/atlas-worker-lambda-async",
+    "roleArn": "arn:aws:iam::111122223333:role/atlas-finance-async",
+    "externalIdRef": "ATLAS_EXTERNAL_ID",
+    "resourceArn": "arn:aws:lambda:us-east-1:111122223333:function:atlas-finance-async:7",
+    "configuration": {
+      "invokeTimeoutSeconds": 5,
+      "evidenceTimeoutSeconds": 120,
+      "resultFields": [
+        "recordsProcessed",
+        "checksPassed"
+      ],
+      "eventQueueArn": "arn:aws:sqs:us-east-1:111122223333:atlas-finance-async-evidence-v1"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+caller="$PWD"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$here/../../../../../.."
+compose=(docker compose -f connectors/aws/compose/compose.yaml -f "$here/workers.yaml" --profile lambda-simulators)
+case "${1:-}" in
+  --up|--up-aws)
+    mode="$1"
+    shift
+    if (( $# == 0 )); then
+      set -- glue batch lambda-sync lambda-async ecs ec2-ssm
+    fi
+    for worker in "$@"; do
+      case "$worker" in
+        glue|batch|lambda-sync|lambda-async|ecs|ec2-ssm) ;;
+        *) echo "Unknown simulator worker: $worker" >&2; exit 2 ;;
+      esac
+    done
+    "${compose[@]}" up -d --wait kafka postgres
+    "${compose[@]}" exec -T postgres psql -X -v ON_ERROR_STOP=1 -U atlas_local_admin -d postgres < "$here/databases.sql"
+    if [[ "$mode" == --up-aws ]]; then
+      echo "Kafka and PostgreSQL ready for --aws-kafka. No job submitted."
+      exit
+    fi
+    "${compose[@]}" up -d --build "$@"
+    echo "Allow the workers to start, then run $0 --live"
+    exit ;;
+  --down) "${compose[@]}" down; exit ;;
+  --help|-h)
+    echo "atlas [--offline | --live | --register] [registration.json]  (no AWS calls)"
+    echo "atlas --aws-profiles [registration.json]  (check caller account for each configured profile)"
+    echo "AWS_PROFILE=your-profile atlas --aws-check [registration.json]  (STS only)"
+    echo "AWS_PROFILE=your-profile atlas --aws [registration.json]  (real job, charges may apply)"
+    echo "atlas --up-aws then AWS_PROFILE=your-profile atlas --aws-kafka [registration.json]  (real job with local Kafka + DB)"
+    echo "atlas --broker [registration.json]  (publish to a simulator worker and follow its observations)"
+    echo "atlas --broker-demo [registration.json]  (round trip on dedicated demo topics without a worker)"
+    echo "atlas --broker-native [registration.json]  (publish to an authorized native worker)"
+    echo "Broker modes read ATLAS_KAFKA_BOOTSTRAP_SERVERS and default to MSK IAM authentication."
+    echo "atlas --load COUNT | --probe WORKER COUNT WINDOW | --up [WORKER ...] | --down"
+    echo "Omit the path to be prompted once. Default: offline. --register previews registration and IAM."
+    echo "Sample: $here/examples/batch.json"
+    echo "Templates: $here/templates/"
+    echo "--up starts local simulators. --load measures offline JSON and simulator work only."
+    exit ;;
+esac
+target=connectors/aws/integration-tests/target
+mvn -q -B -ntp -pl :atlas-aws-integration-tests -am test-compile dependency:build-classpath \
+  -DexcludeArtifactIds=commons-logging -Dmdep.outputFile=target/atlas-cli.cp -Dmdep.regenerateFile=true
+exec java -Duser.timezone=UTC -Daws.ignoreConfiguredEndpointUrls=true -Datlas.cli.cwd="$caller" -Datlas.cli.home="$here" -Dlogback.configurationFile="$here/logback.xml" \
+  -cp "$target/test-classes:$(cat "$target/atlas-cli.cp")" io.atlas.aws.integration.cli.AtlasCli "$@"

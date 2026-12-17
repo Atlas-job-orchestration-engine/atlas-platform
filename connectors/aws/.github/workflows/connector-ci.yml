@@ -1,0 +1,98 @@
+name: Connector CI
+
+on:
+  pull_request:
+    paths-ignore: ['services/**', '**/*.md', '.github/workflows/delivery.yml']
+  push:
+    branches: [main]
+    paths-ignore: ['services/**', '**/*.md', '.github/workflows/delivery.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: connector-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+      - name: Assemble standalone Java workspace
+        run: cd source && .github/workspace.sh "$GITHUB_WORKSPACE"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: mvn -B -ntp clean verify
+
+  configuration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+      - name: Assemble standalone Java workspace
+        run: cd source && .github/workspace.sh "$GITHUB_WORKSPACE"
+      - uses: hashicorp/setup-terraform@v3
+      - run: docker compose -f connectors/aws/compose/compose.yaml --profile lambda-simulators config --quiet
+      - run: terraform -chdir=connectors/aws/infra fmt -check -recursive
+      - name: Validate AWS infrastructure templates
+        run: |
+          for path in environments target-account lambda-evidence; do
+            terraform -chdir="connectors/aws/infra/$path" init -backend=false -input=false
+            terraform -chdir="connectors/aws/infra/$path" validate
+          done
+
+  worker-images:
+    runs-on: ubuntu-latest
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [batch, ec2-ssm, lambda-sync, lambda-async, glue, ecs]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+      - name: Assemble standalone Java workspace
+        run: cd source && .github/workspace.sh "$GITHUB_WORKSPACE"
+      - name: Build worker image
+        env:
+          WORKER: ${{ matrix.worker }}
+        run: docker build -f "connectors/aws/workers/$WORKER/Dockerfile" -t "atlas-aws-$WORKER:ci" .
+
+  smoke:
+    runs-on: ubuntu-latest
+    needs: verify
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+      - name: Assemble standalone Java workspace
+        run: cd source && .github/workspace.sh "$GITHUB_WORKSPACE"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: docker compose -f connectors/aws/compose/compose.yaml up -d --build
+      - run: ./connectors/aws/integration-tests/run-conformance.sh
+        env:
+          ATLAS_MANAGE_COMPOSE: 'true'
+      - name: Compose diagnostics
+        if: failure()
+        run: docker compose -f connectors/aws/compose/compose.yaml logs --no-color
+      - name: Stop Compose
+        if: always()
+        run: docker compose -f connectors/aws/compose/compose.yaml down

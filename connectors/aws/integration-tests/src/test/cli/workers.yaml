@@ -1,0 +1,32 @@
+# Overlay paths are relative to the base compose file.
+services:
+  ecs:
+    build:
+      context: ../../..
+      dockerfile: connectors/aws/workers/ecs/Dockerfile
+    depends_on: &dependencies
+      topics:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: local-simulator
+      ATLAS_SIMULATOR_ENABLED: "true"
+      ATLAS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ATLAS_KAFKA_GROUP_ID: local-atlas-worker-aws-ecs-v1
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/atlas_ecs
+      SPRING_DATASOURCE_USERNAME: atlas_ecs
+      SPRING_DATASOURCE_PASSWORD: local_ecs
+  ec2-ssm:
+    build:
+      context: ../../..
+      dockerfile: connectors/aws/workers/ec2-ssm/Dockerfile
+    depends_on: *dependencies
+    environment:
+      SPRING_PROFILES_ACTIVE: local-simulator
+      ATLAS_SIMULATOR_ENABLED: "true"
+      ATLAS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ATLAS_KAFKA_GROUP_ID: local-atlas-worker-aws-ec2-ssm-v1
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/atlas_ec2_ssm
+      SPRING_DATASOURCE_USERNAME: atlas_ec2_ssm
+      SPRING_DATASOURCE_PASSWORD: local_ec2_ssm

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Atlas · Connector console</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script defer src="/assets/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong><i>∆</i> Atlas</strong><span>Connector console</span
+      ><small> AWS &nbsp; / &nbsp; Mumbai pilot</small>
+    </header>
+    <main>
+      <aside>
+        <div class="line">
+          <h2>Registered jobs</h2>
+          <button id="refresh" aria-label="Refresh jobs">↻</button>
+        </div>
+        <button id="add">＋ Register jobs</button>
+        <div id="jobs"></div>
+        <h2>Recent runs</h2>
+        <div id="history"></div>
+      </aside>
+      <section>
+        <div class="line">
+          <div>
+            <span id="type">AWS</span>
+            <h1 id="name">Select a job</h1>
+          </div>
+          <button id="produce" disabled>Produce command ↗</button>
+        </div>
+        <p id="notice" role="status"></p>
+        <div class="line tabs">
+          <button id="preview" class="active">Kafka command</button
+          ><button id="details">Job details</button
+          ><button id="copy">Copy JSON</button>
+        </div>
+        <p id="topic"></p>
+        <pre id="json">Select or register a job to preview the command.</pre>
+        <div class="line">
+          <h2>Run terminal</h2>
+          <output id="status">Idle</output>
+        </div>
+        <div id="terminal" aria-live="polite">Waiting for a command…</div>
+      </section>
+    </main>
+    <dialog id="editor">
+      <form id="register">
+        <div class="line">
+          <h2>Register jobs</h2>
+          <button type="button" id="close">Close</button>
+        </div>
+        <p>
+          Choose a template or upload one job or an array of up to 50 jobs. Set
+          the tenant, application and node IDs. Keep the registered AWS binding.
+          Increment jobDefinitionVersion for changes.
+        </p>
+        <div class="line">
+          <button type="button" id="batch">Batch template</button
+          ><button type="button" id="ssm">EC2 / SSM template</button
+          ><label
+            >Upload JSON<input
+              type="file"
+              id="file"
+              accept=".json,application/json"
+              hidden
+          /></label>
+        </div>
+        <textarea
+          id="source"
+          aria-label="Job registration JSON"
+          spellcheck="false"
+          required
+        ></textarea>
+        <p id="problem" role="alert"></p>
+        <button class="primary">Save to DynamoDB</button>
+      </form>
+    </dialog>
+  </body>
+</html>

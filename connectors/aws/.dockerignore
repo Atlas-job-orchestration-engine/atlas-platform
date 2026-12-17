@@ -1,0 +1,16 @@
+.git
+.atlas-git
+**/target
+**/.terraform
+**/*.tfstate*
+**/.env*
+.idea
+
+# Local test registrations may contain private infrastructure identifiers.
+connectors/aws/integration-tests/src/test/cli/templates/
+
+**/.git
+**/.atlas-git
+**/node_modules
+source/
+integration-tests/src/test/cli/templates/

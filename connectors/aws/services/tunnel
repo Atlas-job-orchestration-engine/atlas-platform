@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if ! command -v session-manager-plugin >/dev/null && [[ -x "$here/target/bin/session-manager-plugin" ]]; then
+  export PATH="$here/target/bin:$PATH"
+fi
+command -v session-manager-plugin >/dev/null || { echo 'Install the AWS Session Manager plugin first.' >&2; exit 1; }
+options=(--profile "${AWS_PROFILE:-atlas-demo}" --region ap-south-1 --no-cli-pager)
+cluster=atlas-aws-demo-jobs
+task=$(aws ecs list-tasks "${options[@]}" --cluster "$cluster" --service-name atlas-pilot-console --query 'taskArns[0]' --output text)
+runtime=$(aws ecs describe-tasks "${options[@]}" --cluster "$cluster" --tasks "$task" --query 'tasks[0].containers[0].runtimeId' --output text)
+[[ "$runtime" != None ]] || { echo 'Console task is starting.' >&2; exit 1; }
+exec aws ssm start-session "${options[@]}" --target "ecs:${cluster}_${task##*/}_${runtime}" \
+  --document-name AWS-StartPortForwardingSession --parameters 'portNumber=8080,localPortNumber=18765'

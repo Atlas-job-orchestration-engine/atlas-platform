@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "jobType": "AWS_BATCH_JOB",
+  "tenantId": "",
+  "applicationId": "",
+  "nodeId": "",
+  "jobDefinitionVersion": 1,
+  "effectivePriority": "STANDARD",
+  "submissionDeadlineSeconds": 300,
+  "targetRef": "",
+  "targetVersion": 1,
+  "parameterSchemaRef": "",
+  "observationPolicyRef": "",
+  "exitCriteriaRef": "",
+  "parameters": {},
+  "simulationScenario": "succeed",
+  "aws": {
+    "credentialRef": "",
+    "accountId": "",
+    "region": "",
+    "sourceRoleArn": "",
+    "roleArn": "",
+    "externalIdRef": null,
+    "resourceArn": "",
+    "configuration": {
+      "jobDefinitionArn": "",
+      "computeEnvironmentArn": "",
+      "eventQueueArn": ""
+    }
+  }
+}

@@ -5,3 +5,10 @@
 **/*.tfstate*
 **/.env*
 .idea
+
+# Local test registrations may contain private infrastructure identifiers.
+connectors/aws/integration-tests/src/test/cli/templates/
+
+**/.git
+**/.atlas-git
+**/node_modules

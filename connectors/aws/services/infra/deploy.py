@@ -9,6 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from kafka_endpoint import container_settings, registered_connection
 from pilot import (
     ACCOUNT,
     CLUSTER,
@@ -137,11 +138,14 @@ def build(service, tag, config):
     return REGISTRY + "/" + repo + "@" + digest
 
 
-def permissions(service, clusters_by_name):
+def permissions(service, clusters_by_name, private_connection=None):
     statements = []
     env = {"TABLE": TABLE, "TARGETS": json.dumps(targets())}
 
     def access(name, read=(), write=()):
+        if private_connection:
+            env["EXTERNAL" if name == MAIN else "INTERNAL"] = private_connection["endpoint"]
+            return
         arn = clusters_by_name[name]["ClusterArn"]
         env["EXTERNAL" if name == MAIN else "INTERNAL"] = kafka.get_bootstrap_brokers(ClusterArn=arn)[
             "BootstrapBrokerStringSaslIam"
@@ -231,11 +235,32 @@ def permissions(service, clusters_by_name):
 
 def deploy(service, image, bootstrap=False):
     family = NAME + "-" + service
-    current = clusters()
-    while (service == "connector" or service in WORK) and current[INTERNAL]["State"] == "CREATING":
+    connection = registered_connection()
+    current = {} if connection else clusters()
+    while (
+        not connection
+        and (service == "connector" or service in WORK)
+        and current[INTERNAL]["State"] == "CREATING"
+    ):
         time.sleep(30)
         current = clusters()
-    arn, env = permissions(service, current)
+    arn, env = permissions(service, current, connection)
+    container = {
+        "name": service,
+        "image": image,
+        "essential": True,
+        "environment": [{"name": k, "value": v} for k, v in env.items()],
+        "logConfiguration": {
+            "logDriver": "awslogs",
+            "options": {
+                "awslogs-group": group,
+                "awslogs-region": REGION,
+                "awslogs-stream-prefix": "ecs",
+            },
+        },
+    }
+    if connection:
+        container_settings(container, service, connection)
     task = ecs.register_task_definition(
         family=family,
         networkMode="awsvpc",
@@ -245,22 +270,7 @@ def deploy(service, image, bootstrap=False):
         executionRoleArn=task_role("execution"),
         taskRoleArn=arn,
         runtimePlatform={"cpuArchitecture": "ARM64", "operatingSystemFamily": "LINUX"},
-        containerDefinitions=[
-            {
-                "name": service,
-                "image": image,
-                "essential": True,
-                "environment": [{"name": k, "value": v} for k, v in env.items()],
-                "logConfiguration": {
-                    "logDriver": "awslogs",
-                    "options": {
-                        "awslogs-group": group,
-                        "awslogs-region": REGION,
-                        "awslogs-stream-prefix": "ecs",
-                    },
-                },
-            }
-        ],
+        containerDefinitions=[container],
     )
     revision = task["taskDefinition"]["taskDefinitionArn"]
     options = dict(
@@ -296,6 +306,8 @@ def deploy(service, image, bootstrap=False):
 
 def bootstrap():
     """Prepare inactive service slots. Only the Actions release starts containers."""
+    connection = registered_connection()
+    current = {} if connection else clusters()
     for service in EXTRA:
         repository = NAME + "/" + service
         try:
@@ -307,10 +319,10 @@ def bootstrap():
         family = NAME + "-" + service
         existing = ecs.describe_services(cluster=CLUSTER, services=[family])["services"]
         if existing and existing[0]["status"] == "ACTIVE":
-            permissions(service, clusters())
+            permissions(service, current, connection)
         else:
             deploy(service, REGISTRY + "/" + repository + ":bootstrap", bootstrap=True)
-    permissions("connector", clusters())
+    permissions("connector", current, connection)
     configure_events(sqs.get_queue_url(QueueName=QUEUE)["QueueUrl"])
 
 

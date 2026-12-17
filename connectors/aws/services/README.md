@@ -14,7 +14,7 @@ The Mumbai pilot runs nine independent ECS services in `atlas-aws-demo-jobs`. Ea
 | `ecs` | `atlas.internal.aws.ecs.v1` | RunTask on a pinned one-off task definition with an idempotent client token |
 | `observer` | EventBridge events via SQS `atlas-pilot-status` and the saved native identity | Correlated execution observations to the shared topic |
 
-The command and observation topics live on `atlas-pilot-kafka`. The six adapter topics live on `atlas-pilot-aws-internal`. Each pilot topic has three partitions, replication factor two and a `tenantId:jobRunId` key. The adapters load configuration and the expected task role ARN from `atlas-pilot-jobs`. The ECS credential provider supplies temporary credentials. Commands carry only the job reference, versions, parameters and execution identity.
+The command, observation and six adapter topics share one private Apache Kafka KRaft broker at `172.31.65.223:9098`. Each topic has three partitions, one replica and a `tenantId:jobRunId` key. Clients use TLS and per-service SCRAM-SHA-512 credentials with topic and group ACLs. The adapters load configuration and the expected task role ARN from `atlas-pilot-jobs`. The ECS credential provider supplies temporary credentials. Commands carry only the job reference, versions, parameters and execution identity.
 
 ## Test an execution
 
@@ -50,19 +50,17 @@ The Glue fixture requires the account to allow Glue job creation and execution. 
 
 ## Operate the pilot
 
-The environment-specific settings live in [pilot.py](infra/pilot.py). The deployment expects the Atlas VPC, client and broker security groups, main MSK cluster, demo EC2 instance and ECS cluster in the pilot account. Use Python 3.12+, boto3 from requirements.txt, and Docker with ARM64 build support. The following operations create billable resources. The internal cluster command checks for an existing cluster first.
+The environment-specific settings live in [pilot.py](infra/pilot.py). The deployment expects the Atlas VPC, private Kafka broker, client security group, demo EC2 instance and ECS cluster in the pilot account. Use Python 3.12+, boto3 from requirements.txt, and Docker with ARM64 build support. The following operations create billable resources. The operator recipe for the private broker is in the [Kafka runbook](../docs/runbooks/private-kafka.md).
 
 ```sh
-python3 infra/pilot.py internal
 python3 infra/pilot.py setup
-python3 infra/pilot.py topics
 python3 infra/bootstrap_ci.py
 python3 infra/deploy.py console observer connector batch ec2-ssm
 python3 infra/deploy.py --bootstrap-adapters
 python3 infra/fixtures.py
 ```
 
-The bootstrap creates inactive slots for the four additional adapters. Run the Mumbai delivery workflow on main to start them with the first verified images. For subsequent releases, use **Run workflow** and choose one service for independent deployment or leave **all** selected to reconcile changes. Each deployment uploads a unique image tag to ECR and pins the task definition by digest. Tasks use public subnets and public IPs for outbound AWS API and image access. The task security group for MSK has no inbound rules. MSK stays private.
+The bootstrap creates inactive slots for the four additional adapters. Run the Mumbai delivery workflow on main to start them with the first verified images. For subsequent releases, use **Run workflow** and choose one service for independent deployment or leave **all** selected to reconcile changes. Each deployment uploads a unique image tag to ECR and pins the task definition by digest. Tasks use public subnets and public IPs for outbound AWS API and image access. The broker accepts Kafka traffic on TCP 9098 only from the Atlas client security group. The broker has a private IP and its subnet has no internet or NAT route.
 
 Logs are under `/atlas/pilot/services`. Check `atlas-pilot-status-dead` for events that exceed the retry window. The observer runs as a single task so it can sequence observations by receipt order. EventBridge delivery can be delayed or reordered. The relay deduplicates event IDs and ignores later progress after a terminal event. The console reports technical status only. A lost submission receipt is ambiguous. Reconcile the native job using the attempt ID before a new submission. The pilot stores history and drafts in DynamoDB and uses one task per service. Capacity and recovery under production load require separate measurements.
 

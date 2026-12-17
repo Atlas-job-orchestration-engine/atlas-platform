@@ -1,0 +1,24 @@
+[Unit]
+Description=Atlas private Kafka broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=atlas-kafka
+Group=atlas-kafka
+Environment=JAVA_HOME=/opt/atlas-java
+Environment="KAFKA_HEAP_OPTS=-Xms256m -Xmx384m"
+Environment="KAFKA_JVM_PERFORMANCE_OPTS=-server -XX:+UseG1GC -XX:MaxDirectMemorySize=128m -XX:ActiveProcessorCount=2"
+ExecStart=/opt/atlas-kafka/bin/kafka-server-start.sh /etc/atlas-kafka/server.properties
+Restart=on-failure
+RestartSec=8
+TimeoutStopSec=90
+LimitNOFILE=16384
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/atlas-kafka
+PrivateTmp=yes
+Environment=LOG_DIR=/var/lib/atlas-kafka
+
+[Install]
+WantedBy=multi-user.target

@@ -7,6 +7,7 @@ import tempfile
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from pathlib import Path
 
 from pilot import (
@@ -45,7 +46,7 @@ def register(modes):
     return dict(zip(modes, result["ids"], strict=True))
 
 
-def native_result(mode, attempt, native):
+def native_result(mode, attempt, native, occurred_at):
     if mode == "ecs":
         response = ecs.describe_tasks(cluster=CLUSTER, tasks=[native])
         task = response["tasks"][0]
@@ -62,12 +63,18 @@ def native_result(mode, attempt, native):
             "Unexpected Glue run",
         )
     elif mode in functions:
+        start = int(datetime.fromisoformat(occurred_at).timestamp() * 1000) - 30000
+        paginator = logs.get_paginator("filter_log_events")
         for _ in range(12):
-            events = logs.filter_log_events(
+            pages = paginator.paginate(
                 logGroupName="/aws/lambda/" + functions[mode].split(":")[-1],
-                filterPattern='"' + attempt + '"',
-            )["events"]
-            if any(native in e["message"] and attempt in e["message"] for e in events):
+                startTime=start,
+            )
+            if any(
+                native in event["message"] and attempt in event["message"]
+                for page in pages
+                for event in page["events"]
+            ):
                 return
             time.sleep(3)
         raise RuntimeError("No matching Lambda invocation in CloudWatch")
@@ -118,7 +125,7 @@ def verify(mode, run):
     check(observations[0]["executionStatus"] == "SUBMITTED", "Missing acknowledgment")
     source = "AWS_LAMBDA_RESPONSE" if mode == "lambda-sync" else "AWS_EVENTBRIDGE"
     check(last["evidence"]["source"] == source, "Unexpected terminal source")
-    native_result(mode, command["attemptId"], last["nativeExecutionId"])
+    native_result(mode, command["attemptId"], last["nativeExecutionId"], command["occurredAt"])
     print(mode, "AWS evidence verified", flush=True)
 
 

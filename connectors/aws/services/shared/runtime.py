@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import ssl
 import threading
 import time
 
@@ -67,14 +68,24 @@ class Token(AbstractTokenProvider):
 
 
 def config(cluster):
-    return dict(
+    common = dict(
         bootstrap_servers=os.environ[cluster].split(","),
         security_protocol="SASL_SSL",
-        sasl_mechanism="OAUTHBEARER",
-        sasl_oauth_token_provider=Token(),
         api_version=(3, 9),
         reconnect_backoff_max_ms=5000,
     )
+    mode = os.environ.get("KAFKA_AUTH", "MSK_IAM")
+    if mode == "SCRAM":
+        return dict(
+            common,
+            sasl_mechanism="SCRAM-SHA-512",
+            sasl_plain_username=os.environ["KAFKA_USERNAME"],
+            sasl_plain_password=os.environ["KAFKA_PASSWORD"],
+            ssl_context=ssl.create_default_context(cadata=os.environ["KAFKA_CA_PEM"]),
+        )
+    if mode == "MSK_IAM":
+        return dict(common, sasl_mechanism="OAUTHBEARER", sasl_oauth_token_provider=Token())
+    raise ValueError("Unsupported KAFKA_AUTH")
 
 
 def send(cluster, topic, cmd, value):

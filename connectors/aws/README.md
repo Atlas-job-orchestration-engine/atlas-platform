@@ -2,6 +2,8 @@
 
 The [Mumbai ECS pilot](services/README.md) provides a shared AWS command topic, DynamoDB job registration, independent adapters for Batch, EC2/SSM, synchronous and asynchronous Lambda, Glue and ECS, an EventBridge observation publisher, and a private web console and CLI.
 
+Use the [cross-account onboarding guide](docs/cross-account-onboarding.md) to prepare a team-owned AWS job and the [shared Kafka guide](docs/shared-kafka-access.md) to connect a Kafka client.
+
 ## Java workers and local simulator
 
 The reactor builds six separate Spring Boot applications. Each service owns its Kafka group, command and observation topics, and persistence. See the [worker directory](workers), [route inventory](docs/route-inventory.md), and [local setup](compose/README.md).

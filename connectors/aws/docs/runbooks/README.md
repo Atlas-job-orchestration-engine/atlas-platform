@@ -10,3 +10,7 @@
 | Rolling deployment | Keep existing attempts pinned and preserve the database, outbox and Kafka group. Validate migration compatibility and observe a canary before broad rollout. |
 
 For local diagnosis, use the [Compose guide](../../compose/README.md).
+
+## Private Kafka
+
+- [Mumbai broker operations](private-kafka.md)

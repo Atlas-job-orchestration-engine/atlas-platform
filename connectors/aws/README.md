@@ -1,6 +1,6 @@
 # AWS connector
 
-The [Mumbai ECS pilot](services/README.md) provides a shared AWS command topic, DynamoDB job registration, independent Batch and EC2/SSM adapters, an EventBridge observation publisher, and a private web console and CLI.
+The [Mumbai ECS pilot](services/README.md) provides a shared AWS command topic, DynamoDB job registration, independent adapters for Batch, EC2/SSM, synchronous and asynchronous Lambda, Glue and ECS, an EventBridge observation publisher, and a private web console and CLI.
 
 ## Java workers and local simulator
 

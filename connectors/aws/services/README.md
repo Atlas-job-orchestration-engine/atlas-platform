@@ -1,6 +1,6 @@
 # Atlas AWS connector pilot
 
-The Mumbai pilot runs five independent ECS services in `atlas-aws-demo-jobs`. Each image contains the selected service and the shared Python wire and transport code. The adapters run independently of the console and connector. The existing Java simulator and native test commands have their own per-worker topics.
+The Mumbai pilot runs nine independent ECS services in `atlas-aws-demo-jobs`. Each image contains the selected service and the shared Python wire and transport code. The adapters run independently of the console and connector. The existing Java simulator and native test commands have their own per-worker topics.
 
 | Service | Reads | Sends |
 | --- | --- | --- |
@@ -8,15 +8,19 @@ The Mumbai pilot runs five independent ECS services in `atlas-aws-demo-jobs`. Ea
 | `connector` | Shared AWS commands and DynamoDB registrations | One keyed record to the selected internal topic, or a rejection observation |
 | `batch` | `atlas.internal.aws.batch.v1` and the registered job | Batch SubmitJob and a submission observation |
 | `ec2-ssm` | `atlas.internal.aws.ec2-ssm.v1` and the registered job | A fixed 15-second SSM command and a submission observation |
+| `lambda-sync` | `atlas.internal.aws.lambda-sync.v1` | RequestResponse invocation, acknowledgment and terminal result from the response |
+| `lambda-async` | `atlas.internal.aws.lambda-async.v1` | Event invocation and acknowledgment. A Lambda destination supplies the terminal event |
+| `glue` | `atlas.internal.aws.glue.v1` | StartJobRun on a dedicated Python shell job |
+| `ecs` | `atlas.internal.aws.ecs.v1` | RunTask on a pinned one-off task definition with an idempotent client token |
 | `observer` | EventBridge events via SQS `atlas-pilot-status` and the saved native identity | Correlated execution observations to the shared topic |
 
-The command and observation topics live on `atlas-pilot-kafka`. The two adapter topics live on `atlas-pilot-aws-internal`. Each pilot topic has three partitions, replication factor two and a `tenantId:jobRunId` key. The adapters load configuration and the expected task role ARN from `atlas-pilot-jobs`. The ECS credential provider supplies temporary credentials. Commands carry only the job reference, versions, parameters and execution identity.
+The command and observation topics live on `atlas-pilot-kafka`. The six adapter topics live on `atlas-pilot-aws-internal`. Each pilot topic has three partitions, replication factor two and a `tenantId:jobRunId` key. The adapters load configuration and the expected task role ARN from `atlas-pilot-jobs`. The ECS credential provider supplies temporary credentials. Commands carry only the job reference, versions, parameters and execution identity.
 
 ## Test an execution
 
 Use the AWS CLI and Session Manager plugin with the `atlas-demo` profile. From this directory, run `./tunnel` and open [the console](http://127.0.0.1:18765). The console listens on the task's loopback interface. The tunnel needs an active ECS Exec agent and permission to start an SSM port forwarding session. Restart the tunnel after a console deployment or session expiry.
 
-Choose **Register jobs** to load either Mumbai template, upload a JSON file, or paste an array of up to 50 jobs. Keep the AWS binding from the selected template. A changed definition needs a new version. Select a saved job to review the generated request. **Produce command** sends that exact draft once. Expand terminal rows to read the full Kafka payloads. Choose a recent run to reconnect to its observations.
+Choose **Register jobs** to load any Mumbai template, upload a JSON file, or paste an array of up to 50 jobs. Keep the AWS binding from the selected template. A changed definition needs a new version. Select a saved job to review the generated request. **Produce command** sends that exact draft once. Expand terminal rows to read the full Kafka payloads. Choose a recent run to reconnect to its observations.
 
 The CLI uses the same private console API. With the tunnel open, run these commands from a second terminal.
 
@@ -32,6 +36,18 @@ The CLI uses the same private console API. With the tunnel open, run these comma
 
 Replace JOB_ID with a returned registration ID. Each run creates a new attempt and triggers a real AWS operation. Use watch to resume an existing run. The pilot Batch definition runs a short sleep on Fargate. The EC2 test uses AWS-RunShellScript on the Mumbai demo instance. Sydney user credentials and arbitrary shell commands are excluded from the pilot registry.
 
+### Live verification
+
+With the tunnel open, use the following command from this directory to register and run six **real, billable** test jobs concurrently. Select fewer by passing just the requested adapter names.
+
+```sh
+python3 infra/smoke.py batch ec2-ssm lambda-sync lambda-async glue ecs
+```
+
+The smoke runner checks the internal route, worker, attempt, event sequence and terminal evidence against AWS records. It exits unsuccessfully if any selected adapter lacks verified native success. The two Lambda targets log the attempt and Lambda request ID. Lambda Sync also validates the echoed result and function error flag. Lambda Async treats 202 as acceptance and correlates the destination by attempt ID. Glue uses the native run ID. ECS filters on cluster, task definition and attempt, then checks the essential container exit code. Stopping a task alone does not imply success.
+
+The Glue fixture requires the account to allow Glue job creation and execution. If organization policy denies these operations, obtain the organization's authorization, rerun `python3 infra/fixtures.py`, then run `python3 infra/smoke.py glue`. An adapter submission rejection is visible in the console even when Glue cannot start.
+
 ## Operate the pilot
 
 The environment-specific settings live in [pilot.py](infra/pilot.py). The deployment expects the Atlas VPC, client and broker security groups, main MSK cluster, demo EC2 instance and ECS cluster in the pilot account. Use Python 3.12+, boto3 from requirements.txt, and Docker with ARM64 build support. The following operations create billable resources. The internal cluster command checks for an existing cluster first.
@@ -42,9 +58,11 @@ python3 infra/pilot.py setup
 python3 infra/pilot.py topics
 python3 infra/bootstrap_ci.py
 python3 infra/deploy.py console observer connector batch ec2-ssm
+python3 infra/deploy.py --bootstrap-adapters
+python3 infra/fixtures.py
 ```
 
-Pass one service name to deploy it on its own. Each deployment uploads a unique image tag to ECR and pins the task definition by digest. Tasks use public subnets and public IPs for outbound AWS API and image access. The task security group for MSK has no inbound rules. MSK stays private.
+The bootstrap creates inactive slots for the four additional adapters. Run the Mumbai delivery workflow on main to start them with the first verified images. For subsequent releases, use **Run workflow** and choose one service for independent deployment or leave **all** selected to reconcile changes. Each deployment uploads a unique image tag to ECR and pins the task definition by digest. Tasks use public subnets and public IPs for outbound AWS API and image access. The task security group for MSK has no inbound rules. MSK stays private.
 
 Logs are under `/atlas/pilot/services`. Check `atlas-pilot-status-dead` for events that exceed the retry window. The observer runs as a single task so it can sequence observations by receipt order. EventBridge delivery can be delayed or reordered. The relay deduplicates event IDs and ignores later progress after a terminal event. The console reports technical status only. A lost submission receipt is ambiguous. Reconcile the native job using the attempt ID before a new submission. The pilot stores history and drafts in DynamoDB and uses one task per service. Capacity and recovery under production load require separate measurements.
 
@@ -54,7 +72,7 @@ From this directory test the service boundaries with `python3 -m unittest discov
 
 Every push to the connector main branch runs the [Mumbai workflow](https://github.com/Atlas-job-orchestration-engine/atlas-connector-aws/actions/workflows/delivery.yml). Pull requests run tests with read-only access. The deployment job obtains a temporary role with OIDC, checks main is current, builds changed ARM64 images, pins the ECR digests and rolls out each changed service. It verifies the exact task revisions after ECS stabilizes. A rollback or a missing task fails the workflow. Revert the offending connector commit on main to restore the previous image set. Use **Run workflow** on current main to reconcile after an interruption.
 
-Java packaging and simulator conformance run separately from the Python services. A change to a Java worker alone does not change the running pilot. Infrastructure creation, IAM and target binding changes use the operator scripts and are excluded from routine delivery.
+Java packaging and simulator conformance run separately from the Python services. A change to a Java worker alone does not change the running pilot. Infrastructure creation and IAM changes use operator scripts. The pipeline reconciles target bindings with the versioned deployment settings. Each adapter receives only its own binding.
 
 ### Web release and setup
 

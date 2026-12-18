@@ -3,15 +3,21 @@ from shared.dispatch import client, run
 
 def submit(aws, attempt):
     config = aws["configuration"]
-    if config["template"] != "sleep-15":
-        raise PermissionError("Unexpected SSM template")
-    result = client("ssm", aws).send_command(
+    if aws.get("credentialRef") == "sts-assume-role":
+        document = config["documentArn"]
+        parameters = config["documentParameters"]
+    else:
+        if config["template"] != "sleep-15":
+            raise PermissionError("Unexpected SSM template")
+        document = config["documentName"]
+        parameters = {"commands": ["sleep 15"], "executionTimeout": ["60"]}
+    result = client("ssm", aws, attempt).send_command(
         InstanceIds=[aws["resourceArn"].split("/")[-1]],
-        DocumentName=config["documentName"],
+        DocumentName=document,
         DocumentVersion=config["documentVersion"],
         Comment="atlas-" + attempt,
         TimeoutSeconds=60,
-        Parameters={"commands": ["sleep 15"], "executionTimeout": ["60"]},
+        Parameters=parameters,
     )
     return result["Command"]["CommandId"]
 

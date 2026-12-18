@@ -15,9 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def fingerprint(service):
     digest = hashlib.sha256()
-    paths = subprocess.check_output(
-        ["git", "ls-files", "-z", "Dockerfile", "requirements.txt", "shared", service], cwd=ROOT
-    )
+    sources = ["Dockerfile", "requirements.txt", "shared", service]
+    if service == "console":
+        sources.append("../docs/cross-account-onboarding.md")
+    paths = subprocess.check_output(["git", "ls-files", "-z", *sources], cwd=ROOT)
     for path in sorted(paths.decode().split("\0")):
         if path:
             digest.update(path.encode() + b"\0")
@@ -38,6 +39,11 @@ def image(service):
     try:
         digest = lookup()
     except ecr.exceptions.ImageNotFoundException:
+        console_assets = (
+            ["--target", "console", "--build-context", "onboarding=../docs"]
+            if service == "console"
+            else []
+        )
         subprocess.run(
             [
                 "docker",
@@ -48,6 +54,7 @@ def image(service):
                 "--provenance=false",
                 "--build-arg",
                 "SERVICE=" + service,
+                *console_assets,
                 "--tag",
                 uri + ":" + tag,
                 "--push",

@@ -2,6 +2,7 @@
 
 import argparse
 import ipaddress
+import os
 import secrets
 import subprocess
 from pathlib import Path
@@ -10,8 +11,10 @@ from pilot import SERVICES
 
 
 def prepare(ip, folder):
+    os.umask(0o077)
     address = str(ipaddress.IPv4Address(ip))
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder.chmod(0o700)
     scram = folder / "scram"
     if scram.exists():
         raise ValueError("Reuse the existing bundle or choose a new directory")

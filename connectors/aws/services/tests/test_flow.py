@@ -15,6 +15,7 @@ from console import main as console
 from observer import main as observer
 from shared import dispatch
 from shared.contracts import ROUTES, internal, job_id, key, now, request
+from shared.target_policy import binding
 
 
 class FlowTest(unittest.TestCase):
@@ -96,7 +97,9 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(client.get("/", headers=headers).status_code, 403)
         self.assertEqual(client.get("/api/jobs", headers=headers).status_code, 200)
         self.assertEqual(client.post("/api/jobs", headers=headers, json=self.jobs).status_code, 400)
-        self.assertEqual(self.web.get("/api/jobs", base_url="https://other.example").status_code, 403)
+        self.assertEqual(
+            self.web.get("/api/jobs", base_url="https://other.example").status_code, 403
+        )
 
     def test_registration_and_preview(self):
         self.assertEqual(len(self.web.get("/api/jobs").get_json()), 6)
@@ -120,6 +123,55 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(self.post(url, {}).status_code, 409)
             self.send.assert_called_with("EXTERNAL", preview["topic"], cmd, cmd)
         self.assertEqual(self.send.call_count, 6)
+
+    def test_cross_account_handoff_matches_only_the_approved_target(self):
+        handoff = {
+            "jobType": "AWS_BATCH_JOB",
+            "tenantId": "finance",
+            "applicationId": "reconciliation",
+            "nodeId": "transform",
+            "targetRef": "sandbox-batch-events",
+            "targetVersion": 1,
+            "jobDefinitionVersion": 1,
+            "accountId": "123456789012",
+            "region": "ap-southeast-2",
+            "targetRoleArn": "arn:aws:iam::123456789012:role/AtlasBatchWorkerRole",
+            "atlasSourceRoleArn": "arn:aws:iam::117889972903:role/atlas-pilot-batch",
+            "externalIdRef": "REPLACE_WITH_ATLAS_BATCH_REGISTRATION_REFERENCE",
+            "target": {
+                "jobQueueArn": "arn:aws:batch:ap-southeast-2:123456789012:job-queue/test",
+                "jobDefinitionArn": "arn:aws:batch:ap-southeast-2:123456789012:job-definition/test:1",
+                "computeEnvironmentArn": "arn:aws:batch:ap-southeast-2:123456789012:compute-environment/test",
+            },
+        }
+        self.assertEqual(self.post("/api/jobs", handoff).status_code, 400)
+        record = binding(handoff, "117889972903")
+        self.put("TARGET", "sandbox-batch-events#1", record)
+        self.assertEqual(len(self.web.get("/api/templates").get_json()), 7)
+        self.assertEqual(
+            self.post("/api/jobs", dict(handoff, targetRoleArn="unapproved")).status_code, 400
+        )
+        result = self.post("/api/jobs", handoff)
+        self.assertEqual(result.status_code, 200)
+        identifier = result.get_json()["ids"][0]
+        self.assertEqual(self.post("/api/jobs", [handoff]).status_code, 200)
+        cmd = self.post("/api/preview/" + identifier, {}).get_json()["command"]
+        connector.route(cmd, key(cmd))
+        dispatch.dispatch("batch", lambda *_: "sydney-job", cmd, key(cmd))
+        detail = {
+            "jobId": "sydney-job",
+            "jobName": "atlas-" + cmd["attemptId"],
+            "jobQueue": handoff["target"]["jobQueueArn"],
+            "jobDefinition": handoff["target"]["jobDefinitionArn"],
+            "status": "SUCCEEDED",
+        }
+        event = dict(
+            self.event("aws.batch", "Batch Job State Change", detail),
+            account=handoff["accountId"],
+            region=handoff["region"],
+        )
+        self.assertTrue(observer.forward(event))
+        self.assertEqual(self.published[-1]["executionStatus"], "SUCCEEDED")
 
     def test_invalid_command_and_missing_job(self):
         connector.route(self.cmd, "wrong-key")
@@ -178,13 +230,18 @@ class FlowTest(unittest.TestCase):
             invoke()
             api.invoke.assert_called_once()
             self.assertEqual(api.invoke.call_args.kwargs["InvocationType"], "RequestResponse")
-            self.assertEqual(self.published[-1]["executionStatus"], "FAILED" if error else "SUCCEEDED")
+            self.assertEqual(
+                self.published[-1]["executionStatus"], "FAILED" if error else "SUCCEEDED"
+            )
             self.assertEqual(self.published[-1]["observationSequence"], 2)
 
     def test_async_destination_only_completes_matching_attempt(self):
         for success in (True, False):
             api, cmd, invoke = self.adapter("lambda-async")
-            api.invoke.return_value = {"StatusCode": 202, "ResponseMetadata": {"RequestId": "invoke"}}
+            api.invoke.return_value = {
+                "StatusCode": 202,
+                "ResponseMetadata": {"RequestId": "invoke"},
+            }
             invoke()
             self.assertEqual(api.invoke.call_args.kwargs["InvocationType"], "Event")
             self.assertEqual(self.published[-1]["executionStatus"], "SUBMITTED")
@@ -245,7 +302,9 @@ class FlowTest(unittest.TestCase):
                 "stopCode": "EssentialContainerExited",
                 "containers": [{"name": "probe", "exitCode": code}],
             }
-            self.assertTrue(observer.forward(self.event("aws.ecs", "ECS Task State Change", detail)))
+            self.assertTrue(
+                observer.forward(self.event("aws.ecs", "ECS Task State Change", detail))
+            )
             self.assertEqual(
                 self.published[-1]["executionStatus"], "SUCCEEDED" if code == 0 else "FAILED"
             )

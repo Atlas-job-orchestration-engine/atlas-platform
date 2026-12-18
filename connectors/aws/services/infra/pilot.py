@@ -195,6 +195,10 @@ def configure_events(url):
         result = events.put_targets(Rule=rule, Targets=[{"Id": "status", "Arn": queue_id}])
         if result["FailedEntryCount"]:
             raise RuntimeError(result["FailedEntries"])
+    # Cross-account receiver rules are registered independently of the built-in fixtures.
+    current = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=["Policy"])["Attributes"]
+    previous = json.loads(current.get("Policy") or '{"Statement": []}')["Statement"]
+    statements.extend(item for item in previous if item.get("Sid", "").startswith("AtlasCross"))
     sqs.set_queue_attributes(QueueUrl=url, Attributes={"Policy": policy(statements)})
 
 

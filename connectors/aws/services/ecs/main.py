@@ -3,18 +3,24 @@ from shared.dispatch import Rejected, client, run
 
 def submit(aws, attempt):
     config = aws["configuration"]
-    result = client("ecs", aws).run_task(
+    placement = (
+        {"capacityProviderStrategy": config["capacityProviderStrategy"]}
+        if "capacityProviderStrategy" in config
+        else {"launchType": config.get("launchType", "FARGATE")}
+    )
+    security_groups = config.get("securityGroups") or [config["securityGroup"]]
+    result = client("ecs", aws, attempt).run_task(
         cluster=config["clusterArn"],
         taskDefinition=aws["resourceArn"],
-        launchType="FARGATE",
+        **placement,
         count=1,
         startedBy=attempt,
         clientToken=attempt,
         networkConfiguration={
             "awsvpcConfiguration": {
                 "subnets": config["subnets"],
-                "securityGroups": [config["securityGroup"]],
-                "assignPublicIp": "ENABLED",
+                "securityGroups": security_groups,
+                "assignPublicIp": config.get("assignPublicIp", "ENABLED"),
             }
         },
     )

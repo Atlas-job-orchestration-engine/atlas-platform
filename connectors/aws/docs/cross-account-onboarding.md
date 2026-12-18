@@ -1,14 +1,71 @@
-# Run Atlas jobs in your AWS account
+# Atlas AWS cross-account job onboarding
 
-Your team owns the AWS job and creates a role for the Atlas adapter to assume. Atlas supplies the source role ARN and a unique external ID for each account and role registration. During execution, AWS STS issues temporary credentials for the approved target role. The job runs and is billed in your account. [AWS cross-account role guidance](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_common-scenarios_third-party.html)
+Use this guide to share an AWS job with Atlas and run it from the [Atlas Connector Console](https://zdrzywjkddpmneagms6iw5chmi0eeccs.lambda-url.ap-south-1.on.aws/). Atlas executes jobs in the registered AWS account and region.
 
-**Availability.** The role and registration instructions below prepare a team-owned target. The deployed Mumbai pilot accepts only its configured pilot resources and uses local ECS task roles. It needs cross-account role assumption, an approved target registry, and cross-account observation routing before a new team target can run. The repository already has a Terraform role template and a Java STS client that can be used when configuring a native deployment.
+## 1. Send the job details to Atlas
 
-## 1. Get the Atlas source role and external ID
+Send one JSON object per job. Use this same JSON for upload after Atlas approves the target. Replace the example account, region, role, resource ARNs and team contact with your own. Agree on the Atlas IDs, versions and external ID reference with Atlas.
 
-Use the exact source ARN for the environment and adapter that will run the job. These are the current Mumbai adapter task roles. Confirm the intended environment and obtain the external ID from the Atlas owner before applying the trust policy.
+**Batch example (test job)**
 
-| Job type | Mumbai Atlas source role ARN |
+```json
+{
+  "environment": "test",
+  "ownerContact": "REPLACE_WITH_TEAM_CONTACT",
+  "tenantId": "finance",
+  "applicationId": "reconciliation",
+  "nodeId": "transform",
+  "jobType": "AWS_BATCH_JOB",
+  "jobDefinitionVersion": 1,
+  "targetRef": "team-batch-test",
+  "targetVersion": 1,
+  "accountId": "123456789012",
+  "region": "ap-southeast-2",
+  "targetRoleArn": "arn:aws:iam::123456789012:role/AtlasBatchWorkerRole",
+  "atlasSourceRoleArn": "arn:aws:iam::117889972903:role/atlas-pilot-batch",
+  "externalIdRef": "/atlas/pilot/targets/team-batch-test/1/external-id",
+  "target": {
+    "jobQueueArn": "arn:aws:batch:ap-southeast-2:123456789012:job-queue/team-test-queue",
+    "jobDefinitionArn": "arn:aws:batch:ap-southeast-2:123456789012:job-definition/team-test-job:1",
+    "computeEnvironmentArn": "arn:aws:batch:ap-southeast-2:123456789012:compute-environment/team-test-compute"
+  },
+  "parameterSchema": {},
+  "submissionDeadlineSeconds": 600,
+  "completionEvidence": "Batch Job State Change for the submitted job ID",
+  "smokeTest": "Run team-test-job:1 and confirm SUCCEEDED in Atlas"
+}
+```
+
+| Fields | What to enter |
+| --- | --- |
+| `environment`, `ownerContact` | Test/production environment and owning team's contact. |
+| `tenantId`, `applicationId`, `nodeId` | Agreed Atlas tenant, application and job/step IDs. Use 1–128 letters, numbers, dots, hyphens or underscores. |
+| `jobType`, `target` | Choose from the table below and provide the exact AWS resource details. |
+| `targetRef`, `targetVersion` | Atlas-approved target identifier and version. Start at 1. Changes to account, region, role or target configuration require a new target version and approval. |
+| `jobDefinitionVersion` | Start at 1. Increase for changes to a saved job definition. |
+| `accountId`, `region`, `targetRoleArn` | Your workload's 12-digit AWS account ID, AWS region and IAM role ARN. |
+| `atlasSourceRoleArn`, `externalIdRef` | Atlas worker ARN and registration reference issued by Atlas. Put the actual external ID in the IAM trust policy. |
+| `parameterSchema`, `submissionDeadlineSeconds` | Use `{}` for the current test interface and an integer between 30 and 86,400, such as 600. |
+| `completionEvidence`, `smokeTest` | Expected terminal signal and how to verify one test execution. |
+
+### Fields and permissions for all six AWS job types
+
+Switch the AWS Console to the workload account and region.
+
+| Job type | Find these values in AWS and send them under `target` | Permissions on your target role |
+| --- | --- | --- |
+| `AWS_BATCH_JOB` | **Batch → Job queues / Job definitions / Compute environments**. `jobQueueArn`, `jobDefinitionArn` with revision, `computeEnvironmentArn`. The queue must be enabled and linked to the specified compute environment. | `batch:SubmitJob` on the queue, pinned definition and regional `job/*`. `batch:DescribeJobQueues` and `batch:DescribeComputeEnvironments` on `*`, restricted to the target region. |
+| `EC2_SSM_COMMAND` | **Systems Manager → Fleet Manager / Documents**. `instanceArn`, `documentArn`, `documentVersion` (quoted numeric string), `pluginName`, `documentParameters` (approved parameter object, values are arrays of strings). | `ssm:SendCommand` on the exact instance and document. The instance needs working SSM management. |
+| `LAMBDA_SYNC` | **Lambda → Functions**. `functionArn`, including alias/version if used, `payload` (object), optional `requireAttemptEcho` (boolean). | `lambda:InvokeFunction` on the invoked ARN. |
+| `LAMBDA_ASYNC` | **Lambda → Functions / Asynchronous invocation**. `functionArn`, `payload` (object). Configure success and failure destinations. | `lambda:InvokeFunction` on the ARN. Grant the function's execution role permission to publish destination events. |
+| `GLUE_ETL_JOB` | **Glue → ETL jobs**. `jobArn`, `arguments` (string-to-string object with Glue argument names). | `glue:StartJobRun` on the exact job ARN. |
+| `ECS_RUN_TASK` | **ECS → Clusters / Task definitions**. `clusterArn`, `taskDefinitionArn` with revision, `subnets`, `securityGroups`, `requiredContainers`, `passRoleArns` (arrays), `launchType` or `capacityProviderStrategy`, optional `assignPublicIp` (`ENABLED` or `DISABLED`). | `ecs:RunTask` on the revision with an `ecs:cluster` condition. `iam:PassRole` on the listed task/execution roles with `iam:PassedToService` = `ecs-tasks.amazonaws.com`. |
+
+## 2. Create or update your target IAM role
+
+In your AWS account, open **IAM → Roles → Create role → Custom trust policy**, or edit the existing role's **Trust relationships**. Trust the exact Atlas worker ARN for your job type.
+
+| Job type | Atlas source role ARN |
 | --- | --- |
 | `AWS_BATCH_JOB` | `arn:aws:iam::117889972903:role/atlas-pilot-batch` |
 | `EC2_SSM_COMMAND` | `arn:aws:iam::117889972903:role/atlas-pilot-ec2-ssm` |
@@ -17,11 +74,7 @@ Use the exact source ARN for the environment and adapter that will run the job. 
 | `GLUE_ETL_JOB` | `arn:aws:iam::117889972903:role/atlas-pilot-glue` |
 | `ECS_RUN_TASK` | `arn:aws:iam::117889972903:role/atlas-pilot-ecs` |
 
-Atlas supplies a different external ID for each registered trust boundary. Use it as provided. The external ID binds the assumption to your registration. IAM policies and resource ARNs determine which work the role can perform.
-
-## 2. Create a role in your account
-
-A teammate with IAM provisioning permission can use **IAM → Roles → Create role → Custom trust policy** or the [target-account Terraform template](../infra/target-account/README.md). Replace the principal with the ARN from step 1 and replace the external ID. This example is for Batch.
+**Trust policy example for Batch** (use the actual external ID issued by Atlas).
 
 ```json
 {
@@ -33,85 +86,114 @@ A teammate with IAM provisioning permission can use **IAM → Roles → Create r
     },
     "Action": "sts:AssumeRole",
     "Condition": {
-      "StringEquals": {"sts:ExternalId": "REPLACE_WITH_ATLAS_ISSUED_EXTERNAL_ID"}
+      "StringEquals": {
+        "sts:ExternalId": "REPLACE_WITH_ATLAS_ISSUED_EXTERNAL_ID"
+      }
     }
   }]
 }
 ```
 
-Attach a permissions policy for the specific job. Each row shows the submission permissions and information to provide. Add read or cancellation permissions only if your agreed integration uses them.
+Attach the corresponding workload permissions under **Permissions → Add permissions → Create inline policy → JSON**. Keep existing approved role statements.
 
-| Workload | Submission permission and scope | Target details for Atlas |
-| --- | --- | --- |
-| Batch | `batch:SubmitJob` on the queue, pinned job definition, and created jobs in the target account and region | Queue ARN, job definition ARN with revision, expected compute environment, permitted parameters |
-| EC2 / SSM | `ssm:SendCommand` on the managed instance(s) and a dedicated, reviewed SSM document | Instance or managed-node ARN, document ARN/name and version, expected plugin, permitted parameters. Provide the workload through the document |
-| Lambda Sync | `lambda:InvokeFunction` on the exact function ARN used in the request | Function ARN including the approved alias or version if applicable, request schema, timeout, success criteria |
-| Lambda Async | `lambda:InvokeFunction` on the exact function ARN used in the request | Function ARN including alias/version if applicable, request schema, maximum event age, retries and success/failure destinations |
-| Glue | `glue:StartJobRun` on the exact job ARN | Job name and ARN, approved arguments, timeout and expected job states. The Glue job has its own runtime role |
-| ECS | `ecs:RunTask` on the exact task-definition revision with an `ecs:cluster` condition. `iam:PassRole` for only the task and execution role ARNs actually required, with `iam:PassedToService` set to `ecs-tasks.amazonaws.com` | Cluster ARN, task-definition ARN with revision, launch type or capacity provider, subnets, security groups, task and execution role ARNs, essential container and exit criteria |
+**Complete Batch permissions example for the resources in section 1**
 
-Example Batch permissions for a test queue in account `123456789012`. Replace all workload ARNs with yours. The job ARN covers the ID assigned by AWS at submission. Atlas also needs to grant its source role `sts:AssumeRole` on the exact target role ARN. Both sides are required.
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "batch:SubmitJob",
+      "Resource": [
+        "arn:aws:batch:ap-southeast-2:123456789012:job-queue/team-test-queue",
+        "arn:aws:batch:ap-southeast-2:123456789012:job-definition/team-test-job:1",
+        "arn:aws:batch:ap-southeast-2:123456789012:job/*"
+      ],
+      "Condition": {"StringEquals": {"aws:RequestedRegion": "ap-southeast-2"}}
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "batch:DescribeJobQueues",
+        "batch:DescribeComputeEnvironments"
+      ],
+      "Resource": "*",
+      "Condition": {"StringEquals": {"aws:RequestedRegion": "ap-southeast-2"}}
+    }
+  ]
+}
+```
+
+Atlas grants `sts:AssumeRole` to its source role and approves your binding. Both AWS accounts must authorize the assumption. Your organization policies and permissions boundary must also allow the operation. [AWS cross-account IAM](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic-cross-account.html)
+
+## 3. Configure completion events
+
+For asynchronous jobs, create an EventBridge rule on the **default event bus in your workload region**. Filter events to the approved workload and forward them to this Atlas event bus:
+
+`arn:aws:events:ap-south-1:117889972903:event-bus/atlas-pilot-cross-account`
+
+| Job type | EventBridge source / detail type |
+| --- | --- |
+| Batch | `aws.batch` / Batch Job State Change (queue and job definition) |
+| EC2 / SSM | `aws.ssm` / EC2 Command Invocation Status-change Notification (instance and document) |
+| Lambda Async | `lambda` / Lambda Function Invocation Result - Success and - Failure (function ARN). Set both Lambda destinations to the source event bus. |
+| Glue | `aws.glue` / Glue Job State Change (job name) |
+| ECS | `aws.ecs` / ECS Task State Change (cluster and task definition) |
+| Lambda Sync | Synchronous response provides completion. |
+
+Under the rule's target, choose **EventBridge event bus → Event bus in a different account or Region** and use a role named `AtlasEventForwarderRole` in your workload account. The role trusts the EventBridge service for the rule and has this policy.
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [{
     "Effect": "Allow",
-    "Action": "batch:SubmitJob",
-    "Resource": [
-      "arn:aws:batch:ap-south-1:123456789012:job-queue/team-test",
-      "arn:aws:batch:ap-south-1:123456789012:job-definition/team-test:4",
-      "arn:aws:batch:ap-south-1:123456789012:job/*"
-    ],
-    "Condition": {"StringEquals": {"aws:RequestedRegion": "ap-south-1"}}
+    "Action": "events:PutEvents",
+    "Resource": "arn:aws:events:ap-south-1:117889972903:event-bus/atlas-pilot-cross-account"
   }]
 }
 ```
 
-[Batch IAM actions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsbatch.html) · [ECS IAM actions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonelasticcontainerservice.html) · [SSM IAM actions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_ssm.html)
+Atlas authorizes this specific forwarding role on its receiving event bus. [EventBridge cross-account and cross-region setup](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-cross-account.html)
 
-## 3. Fill in the job handoff
+## 4. Register and run
 
-Send this form to your Atlas operator. Include the exact target configuration from the table above. Save your own copy for later changes.
+1. Confirm the IAM role and EventBridge setup are complete with Atlas.
+2. In the web console, select **Register jobs**, choose your approved account/region/target or upload the same handoff JSON, and save. Atlas generates `schemaVersion: 1` and the registered `aws` binding.
+3. Select the job and click **Produce command**. The terminal shows submission progress and completion.
 
-```yaml
-environment: test
-ownerContact: replace-with-team-contact
-tenantId: replace-with-atlas-tenant
-applicationId: replace-with-application
-nodeId: replace-with-job-name-in-atlas
-jobType: AWS_BATCH_JOB
-jobDefinitionVersion: 1
-targetRef: team-batch-test
-targetVersion: 1
-accountId: "123456789012"
-region: ap-south-1
-targetRoleArn: arn:aws:iam::123456789012:role/atlas-team-batch-test
-atlasSourceRoleArn: arn:aws:iam::117889972903:role/atlas-pilot-batch
-externalIdRef: replace-with-atlas-registration-reference
-target:
-  jobQueueArn: arn:aws:batch:ap-south-1:123456789012:job-queue/team-test
-  jobDefinitionArn: arn:aws:batch:ap-south-1:123456789012:job-definition/team-test:4
-  computeEnvironmentArn: replace-with-compute-environment-arn
-parameterSchema: {}
-submissionDeadlineSeconds: 600
-completionEvidence: Batch Job State Change for the submitted job ID
-smokeTest: Run the approved test job and verify a terminal SUCCEEDED observation
+Keep the same job JSON, target reference and versions for repeat tests. Each new execution receives fresh `jobRunId`, `attemptId` and event IDs for correlation. An `AccessDenied` with `nativeExecutionId: null` means AWS rejected the submission before assigning an execution ID. Ask Atlas for the failed API name and verify its matching permission.
+
+### Built-in Mumbai test
+
+The six Mumbai templates are available immediately. Choose a template to copy the executable JSON. For example:
+
+```json
+{
+  "schemaVersion": 1,
+  "tenantId": "finance",
+  "applicationId": "reconciliation",
+  "nodeId": "transform-batch",
+  "jobType": "AWS_BATCH_JOB",
+  "jobDefinitionVersion": 1,
+  "targetRef": "mumbai-batch",
+  "targetVersion": 1,
+  "effectivePriority": "STANDARD",
+  "parameterSchemaRef": "batch-parameters-v1",
+  "observationPolicyRef": "batch-evidence-v1",
+  "exitCriteriaRef": "finance-checks-v1",
+  "parameters": {},
+  "submissionDeadlineSeconds": 600,
+  "aws": {
+    "accountId": "117889972903",
+    "region": "ap-south-1",
+    "roleArn": "arn:aws:iam::117889972903:role/atlas-pilot-batch",
+    "credentialRef": "ecs-task-role",
+    "resourceArn": "arn:aws:batch:ap-south-1:117889972903:job-queue/atlas-pilot",
+    "configuration": {
+      "jobDefinitionArn": "arn:aws:batch:ap-south-1:117889972903:job-definition/atlas-pilot:1"
+    }
+  }
+}
 ```
-
-This is an intake form for registry setup. After Atlas enables the binding, use the registered `tenantId`, `applicationId`, `nodeId`, `jobType`, `targetRef`, and versions when building a command. Role ARNs, external IDs and AWS credentials stay in the onboarding configuration. Kafka command records carry the registered job reference and attempt identity. [Kafka publishing guide](shared-kafka-access.md)
-
-## 4. Route observations and validate
-
-| Job type | Completion signal |
-| --- | --- |
-| Batch | EventBridge Batch Job State Change matched by queue, job definition and submitted job ID |
-| EC2 / SSM | EventBridge command invocation status matched to the command ID and managed node |
-| Lambda Sync | The synchronous response, including `FunctionError` and the registered response criteria |
-| Lambda Async | A Lambda async success or failure destination. Treat the initial HTTP 202 as submission only |
-| Glue | EventBridge Glue Job State Change matched by job and run ID |
-| ECS | EventBridge ECS Task State Change matched by task ARN, cluster, definition and attempt. Check the required container exit codes when the task stops |
-
-For EventBridge-based adapters, agree on the target account, region, event types and resources with Atlas. The workload team configures the source rule and forwarding role. Atlas provides the receiving event bus ARN, limits its resource policy to the approved sender, and configures the receiver and correlation rules. The event may arrive before the submission receipt is saved, so use the existing retry and deduplication pattern. [Cross-account EventBridge routing](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-cross-account.html) · [Lambda async destinations](https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-retain-records.html)
-
-Before enabling regular jobs, Atlas verifies that the adapter can assume your role with the assigned external ID, that an incorrect external ID is rejected, and that unrelated targets are denied. Run the approved smoke job through Kafka and match its terminal observation to the native AWS record. Confirm your organization policies allow the required APIs. The Mumbai pilot previously returned an organization-level deny for Glue creation and execution, so a live Glue success still needs an account with those actions authorized.

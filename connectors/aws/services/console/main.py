@@ -16,8 +16,10 @@ from shared.contracts import (
     expired,
     job_id,
     key,
+    normalize_job,
     now,
     target,
+    template,
     validate_job,
 )
 from shared.contracts import request as make_command
@@ -45,30 +47,34 @@ def index():
     return send_from_directory(Path(__file__).parent / "public", "index.html")
 
 
+@app.get("/assets/onboarding.md")
+def onboarding_guide():
+    public = Path(__file__).parent / "public"
+    if (public / "onboarding.md").is_file():
+        return send_from_directory(public, "onboarding.md", mimetype="text/plain")
+    return send_from_directory(
+        Path(__file__).resolve().parents[2] / "docs",
+        "cross-account-onboarding.md",
+        mimetype="text/plain",
+    )
+
+
 @app.get("/api/templates")
 def templates():
-    return jsonify(
-        [
-            {
-                "schemaVersion": 1,
-                "jobType": kind,
-                "tenantId": "finance",
-                "applicationId": "reconciliation",
-                "nodeId": "transform-" + mode,
-                "jobDefinitionVersion": 1,
-                "effectivePriority": "STANDARD",
-                "submissionDeadlineSeconds": 600,
-                "targetRef": "mumbai-" + mode,
-                "targetVersion": 1,
-                "parameterSchemaRef": mode + "-parameters-v1",
-                "observationPolicyRef": mode + "-evidence-v1",
-                "exitCriteriaRef": "finance-checks-v1",
-                "parameters": {},
-                "aws": target(mode),
-            }
-            for kind, mode in ROUTES.items()
-        ]
-    )
+    jobs = [template(mode, target(mode)) for mode in ROUTES.values()]
+    for _, record in rows("TARGET"):
+        jobs.append(
+            template(
+                ROUTES[record["jobType"]],
+                record["aws"],
+                record["targetRef"],
+                record["targetVersion"],
+                record["tenantId"],
+                record["applicationId"],
+                record["nodeId"],
+            )
+        )
+    return jsonify(jobs)
 
 
 @app.get("/api/jobs")
@@ -84,7 +90,8 @@ def register():
         raise ValueError("Upload 1 to 50 jobs at a time.")
     proposed = {}
     for job in items:
-        validate_job(job)
+        job = normalize_job(job, get)
+        validate_job(job, get)
         ident = job_id(job)
         existing = proposed.get(ident) or get("JOB", ident)
         if existing and existing != job:
@@ -103,7 +110,7 @@ def preview(ident):
     job = get("JOB", ident)
     if not job:
         return {"error": "Job does not exist."}, 404
-    cmd = make_command(job)
+    cmd = make_command(job, get)
     put("DRAFT#" + cmd["jobRunId"], "COMMAND", cmd)
     return {"topic": COMMAND, "key": key(cmd), "command": cmd}
 
@@ -145,7 +152,9 @@ def details(run):
     cmd = get("RUN#" + run, "COMMAND")
     if not cmd:
         return {"error": "Run does not exist."}, 404
-    events = sorted([body for _, body in rows("RUN#" + run, "TRACE#")], key=lambda item: item["time"])
+    events = sorted(
+        [body for _, body in rows("RUN#" + run, "TRACE#")], key=lambda item: item["time"]
+    )
     return {"command": cmd, "events": events}
 
 
@@ -217,7 +226,7 @@ if __name__ == "__main__":
     threading.Thread(
         target=serve, args=(app,), kwargs={"host": "127.0.0.1", "port": 8080}, daemon=True
     ).start()
-    secret = boto3.client("ssm").get_parameter(Name="/atlas/pilot/edge/bridge", WithDecryption=True)[
-        "Parameter"
-    ]["Value"]
+    secret = boto3.client("ssm").get_parameter(
+        Name="/atlas/pilot/edge/bridge", WithDecryption=True
+    )["Parameter"]["Value"]
     serve(gateway(secret), host="0.0.0.0", port=8081, threads=6)

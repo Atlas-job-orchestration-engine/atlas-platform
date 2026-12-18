@@ -108,6 +108,11 @@ def targets():
 def build(service, tag, config):
     repo = NAME + "/" + service
     uri = REGISTRY + "/" + repo + ":" + tag
+    console_assets = (
+        ["--target", "console", "--build-context", "onboarding=../docs"]
+        if service == "console"
+        else []
+    )
     subprocess.run(
         [
             "docker",
@@ -117,6 +122,7 @@ def build(service, tag, config):
             "--provenance=false",
             "--build-arg",
             "SERVICE=" + service,
+            *console_assets,
             "-t",
             uri,
             ".",

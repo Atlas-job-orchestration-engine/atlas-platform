@@ -1,4 +1,5 @@
 import logging
+import json
 from dataclasses import dataclass
 
 import boto3
@@ -10,6 +11,8 @@ from .contracts import (
     internal,
     job_id,
     observation,
+    native_partition,
+    REGION,
     validate_command,
     validate_job,
 )
@@ -27,15 +30,37 @@ class Rejected(Exception):
     """AWS explicitly declined the request without launching work."""
 
 
-def client(service, aws):
-    # Each ECS service is assigned its own task role. Only role references live in the registry.
-    identity = boto3.client("sts", region_name=aws["region"]).get_caller_identity()
-    expected = aws["roleArn"].split("/")[-1]
-    if identity["Account"] != aws["accountId"] or identity["Arn"].split("/")[-2] != expected:
+def client(service, aws, attempt=None):
+    cross = aws.get("credentialRef") == "sts-assume-role"
+    source = aws["atlasSourceRoleArn"] if cross else aws["roleArn"]
+    sts = boto3.client("sts", region_name=REGION)
+    identity = sts.get_caller_identity()
+    account = source.split(":")[4]
+    expected = source.split("/")[-1]
+    if identity["Account"] != account or identity["Arn"].split("/")[-2] != expected:
         raise PermissionError("ROLE_MISMATCH")
-    return boto3.client(
-        service, region_name=aws["region"], config=Config(retries={"total_max_attempts": 1})
-    )
+    options = {"region_name": aws["region"], "config": Config(retries={"total_max_attempts": 1})}
+    if cross:
+        from .target_policy import permissions
+
+        external_id = boto3.client("ssm", region_name=REGION).get_parameter(
+            Name=aws["externalIdRef"], WithDecryption=True
+        )["Parameter"]["Value"]
+        session = sts.assume_role(
+            RoleArn=aws["roleArn"],
+            RoleSessionName="atlas-" + (attempt or "test"),
+            ExternalId=external_id,
+            DurationSeconds=900,
+            Policy=json.dumps({"Version": "2012-10-17", "Statement": permissions(service, aws)}),
+        )["Credentials"]
+        options.update(
+            aws_access_key_id=session["AccessKeyId"],
+            aws_secret_access_key=session["SecretAccessKey"],
+            aws_session_token=session["SessionToken"],
+        )
+    elif account != aws["accountId"]:
+        raise PermissionError("ROLE_MISMATCH")
+    return boto3.client(service, **options)
 
 
 def dispatch(mode, submit, cmd, message_key):
@@ -58,7 +83,11 @@ def dispatch(mode, submit, cmd, message_key):
     else:
         trace(cmd, mode, "Adapter received command", topic=internal(mode))
         job = get("JOB", job_id(cmd))
-        if not job or validate_job(job) != mode:
+        try:
+            valid = job and validate_job(job, get) == mode
+        except (ValueError, KeyError, TypeError):
+            valid = False
+        if not valid:
             result = observation(cmd, "FAILED", "AWS_ADAPTER", "JOB_NOT_FOUND", 1)
         elif expired(cmd):
             result = observation(cmd, "FAILED", "AWS_ADAPTER", "DEADLINE_EXPIRED", 1)
@@ -123,7 +152,11 @@ def dispatch(mode, submit, cmd, message_key):
             if mode == "lambda-async"
             else result["nativeExecutionId"]
         )
-        put("NATIVE#" + native_key, "REQUEST", cmd)
+        aws = get("JOB", job_id(cmd))["aws"]
+        partition = native_partition(mode, aws["accountId"], aws["region"], native_key)
+        if aws.get("credentialRef") == "sts-assume-role":
+            put(partition, "BINDING", aws)
+        put(partition, "REQUEST", cmd)
 
 
 def run(mode, submit):

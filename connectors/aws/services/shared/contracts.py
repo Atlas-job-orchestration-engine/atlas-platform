@@ -50,7 +50,90 @@ def target(mode):
     return json.loads(os.environ["TARGETS"])[mode]
 
 
-def validate_job(job):
+def registered_target(job, lookup):
+    if any(
+        not isinstance(job.get(field), str) or not SAFE.fullmatch(job[field])
+        for field in ("targetRef", "tenantId", "applicationId")
+    ):
+        raise ValueError("Set valid target, tenant and application IDs.")
+    version = job.get("targetVersion")
+    if type(version) is not int or not 1 <= version <= 1000000:
+        raise ValueError("Invalid targetVersion")
+    record = lookup("TARGET", f"{job['targetRef']}#{version}")
+    if not record or any(
+        job.get(field) != record[field] for field in ("jobType", "tenantId", "applicationId")
+    ):
+        raise ValueError(
+            "Target is not approved for this tenant and application. "
+            "Ask Atlas to register the AWS role and resources."
+        )
+    return record
+
+
+def template(
+    mode, aws, ref=None, version=1, tenant="finance", application="reconciliation", node=None
+):
+    return {
+        "schemaVersion": 1,
+        "jobType": next(kind for kind, route in ROUTES.items() if route == mode),
+        "tenantId": tenant,
+        "applicationId": application,
+        "nodeId": node or "transform-" + mode,
+        "jobDefinitionVersion": 1,
+        "effectivePriority": "STANDARD",
+        "submissionDeadlineSeconds": 600,
+        "targetRef": ref or "mumbai-" + mode,
+        "targetVersion": version,
+        "parameterSchemaRef": mode + "-parameters-v1",
+        "observationPolicyRef": mode + "-evidence-v1",
+        "exitCriteriaRef": "finance-checks-v1",
+        "parameters": {},
+        "aws": aws,
+    }
+
+
+def normalize_job(job, lookup):
+    if not isinstance(job, dict) or not {"targetRoleArn", "target", "externalIdRef"} <= job.keys():
+        return job
+    mode = ROUTES.get(job.get("jobType"))
+    if not mode:
+        raise ValueError("Select a supported AWS job type.")
+    record = registered_target(job, lookup)
+    aws = record["aws"]
+    for field, expected in {
+        "accountId": aws["accountId"],
+        "region": aws["region"],
+        "targetRoleArn": aws["roleArn"],
+        "atlasSourceRoleArn": aws["atlasSourceRoleArn"],
+        "target": record["target"],
+    }.items():
+        if job.get(field) != expected:
+            raise ValueError(f"{field} does not match the approved target.")
+    reference = job["externalIdRef"]
+    if reference not in (
+        aws["externalIdRef"],
+        "REPLACE_WITH_ATLAS_BATCH_REGISTRATION_REFERENCE",
+        "REPLACE_WITH_ATLAS_REGISTRATION_REFERENCE",
+    ):
+        raise ValueError("Use the external ID reference from the approved target template.")
+    if job.get("parameterSchema", {}) != {}:
+        raise ValueError("The approved test binding accepts no runtime parameter overrides.")
+    result = template(
+        mode,
+        aws,
+        job["targetRef"],
+        job["targetVersion"],
+        job["tenantId"],
+        job["applicationId"],
+        job.get("nodeId"),
+    )
+    for field in ("jobDefinitionVersion", "submissionDeadlineSeconds"):
+        if field in job:
+            result[field] = job[field]
+    return result
+
+
+def validate_job(job, lookup=None):
     if not isinstance(job, dict) or job.get("schemaVersion") != 1:
         raise ValueError("Use a version 1 job object.")
     allowed = set(IDENTITY + LABELS) | {
@@ -68,10 +151,11 @@ def validate_job(job):
         elif not isinstance(job[field], str) or not SAFE.fullmatch(job[field]):
             raise ValueError("Invalid " + field)
     mode = ROUTES.get(job["jobType"])
-    if not mode or job["aws"] != target(mode):
-        raise ValueError(
-            "Select a registered Mumbai target. Use its exact AWS binding from the template."
-        )
+    if not mode:
+        raise ValueError("Select a supported AWS job type.")
+    if job["aws"] != target(mode) or job["targetRef"] != "mumbai-" + mode:
+        if lookup is None or registered_target(job, lookup)["aws"] != job["aws"]:
+            raise ValueError("Use the exact AWS binding from an approved target template.")
     if job["parameters"] != {}:
         raise ValueError("These pilot jobs accept an empty parameters object.")
     seconds = job["submissionDeadlineSeconds"]
@@ -80,8 +164,8 @@ def validate_job(job):
     return mode
 
 
-def request(job):
-    mode = validate_job(job)
+def request(job, lookup=None):
+    mode = validate_job(job, lookup)
     run = str(uuid.uuid4())
     deadline = datetime.now(timezone.utc) + timedelta(seconds=job["submissionDeadlineSeconds"])
     return {
@@ -102,6 +186,13 @@ def request(job):
         "submissionDeadlineAt": deadline.isoformat().replace("+00:00", "Z"),
         "route": {"workerId": "aws-" + mode, "routeVersion": 1},
     }
+
+
+def native_partition(mode, account, region, identity):
+    local = target(mode)
+    if (account, region) == (local["accountId"], local["region"]):
+        return "NATIVE#" + identity
+    return f"NATIVE#{account}#{region}#{mode}#{identity}"
 
 
 def key(cmd):

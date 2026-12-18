@@ -15,13 +15,19 @@ def main():
     cdn = session.client("cloudfront")
     ssm = session.client("ssm")
     changed = False
-    for file, content_type in [
-        ("style.css", "text/css"),
-        ("app.js", "text/javascript"),
-        ("index.html", "text/html"),
+    for file, content_type, source in [
+        ("style.css", "text/css", ROOT / "style.css"),
+        ("app.js", "text/javascript", ROOT / "app.js"),
+        ("guide.js", "text/javascript", ROOT / "guide.js"),
+        ("connectors.js", "text/javascript", ROOT / "connectors.js"),
+        ("index.html", "text/html", ROOT / "index.html"),
+        (
+            "onboarding.md", "text/plain",
+            ROOT.parents[2] / "docs/cross-account-onboarding.md",
+        ),
     ]:
         key = file if file == "index.html" else "assets/" + file
-        data = (ROOT / file).read_bytes()
+        data = source.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         try:
             existing = s3.get_object(Bucket=BUCKET, Key=key)

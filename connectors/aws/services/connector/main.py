@@ -23,9 +23,15 @@ def route(cmd, message_key):
     reason = None
     if not job:
         reason = "JOB_NOT_FOUND"
-    elif validate_job(job) != mode or job["effectivePriority"] != cmd.get("effectivePriority"):
-        reason = "JOB_MISMATCH"
-    elif expired(cmd):
+    else:
+        try:
+            if validate_job(job, get) != mode or job["effectivePriority"] != cmd.get(
+                "effectivePriority"
+            ):
+                reason = "JOB_MISMATCH"
+        except (ValueError, KeyError, TypeError):
+            reason = "JOB_MISMATCH"
+    if not reason and expired(cmd):
         reason = "DEADLINE_EXPIRED"
     if reason:
         trace(cmd, "Connector", reason)

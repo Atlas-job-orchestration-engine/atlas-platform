@@ -1,86 +1,222 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#152e3d">
     <title>Atlas · Connector console</title>
-    <link rel="stylesheet" href="/assets/style.css" />
+    <link rel="stylesheet" href="/assets/style.css">
+    <script defer src="/assets/guide.js"></script>
+    <script defer src="/assets/connectors.js"></script>
     <script defer src="/assets/app.js"></script>
   </head>
   <body>
-    <header>
-      <strong><i>∆</i> Atlas</strong><span>Connector console</span
-      ><small> AWS &nbsp; / &nbsp; Mumbai pilot</small>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#workspace" aria-label="Atlas workspace">
+          <span class="brand-mark" aria-hidden="true">∆</span>
+          <span>Atlas <small>Connector console</small></span>
+        </a>
+        <nav class="nav" aria-label="Console navigation">
+          <button type="button" data-page="workspace" class="nav-button active">Workspace</button>
+          <button type="button" data-page="templates" class="nav-button">Templates</button>
+          <button type="button" data-page="guide" class="nav-button">Onboarding guide</button>
+        </nav>
+        <span id="connection" class="connection"><span class="status-dot"></span> Connecting…</span>
+      </div>
     </header>
-    <main>
-      <aside>
-        <div class="line">
-          <h2>Registered jobs</h2>
-          <button id="refresh" aria-label="Refresh jobs">↻</button>
-        </div>
-        <button id="add">＋ Register jobs</button>
-        <div id="jobs"></div>
-        <h2>Recent runs</h2>
-        <div id="history"></div>
-      </aside>
-      <section>
-        <div class="line">
+
+    <main class="page-shell">
+      <div id="global-notice" class="alert" role="status" hidden></div>
+
+      <section id="workspace-page" data-view="workspace">
+        <div class="page-heading">
           <div>
-            <span id="type">AWS</span>
-            <h1 id="name">Select a job</h1>
+            <p class="eyebrow">AWS CONNECTOR</p>
+            <h1>Job workspace</h1>
+            <p class="subtitle">Register a job, review its target, and follow each execution through Atlas.</p>
           </div>
-          <button id="produce" disabled>Produce command ↗</button>
+          <button id="add" class="primary large" type="button"><span aria-hidden="true">＋</span> Register job</button>
         </div>
-        <p id="notice" role="status"></p>
-        <div class="line tabs">
-          <button id="preview" class="active">Kafka command</button
-          ><button id="details">Job details</button
-          ><button id="copy">Copy JSON</button>
+
+        <div class="stats" aria-label="Registered targets summary">
+          <div class="stat"><span>Registered jobs</span><strong id="job-count">—</strong></div>
+          <div class="stat"><span>Approved targets</span><strong id="target-count">—</strong></div>
+          <div class="stat"><span>AWS accounts</span><strong id="account-count">—</strong></div>
+          <div class="stat"><span>Connector types</span><strong id="connector-count">—</strong></div>
         </div>
-        <p id="topic"></p>
-        <pre id="json">Select or register a job to preview the command.</pre>
-        <div class="line">
-          <h2>Run terminal</h2>
-          <output id="status">Idle</output>
+
+        <div class="workspace-grid">
+          <aside class="sidebar">
+            <div class="card list-card">
+              <div class="card-heading"><h2>Jobs</h2><button id="refresh" class="icon-button" type="button" aria-label="Refresh jobs" title="Refresh jobs">↻</button></div>
+              <label class="sr-only" for="job-search">Search jobs</label>
+              <input id="job-search" type="search" placeholder="Search jobs and targets…" autocomplete="off">
+              <label class="sr-only" for="account-filter">Filter jobs by account</label>
+              <select id="account-filter"><option value="">All accounts</option></select>
+              <div id="jobs" class="items job-items" aria-label="Registered jobs"></div>
+            </div>
+            <div class="card list-card history-card">
+              <div class="card-heading"><h2>Recent runs</h2><span id="history-count" class="muted"></span></div>
+              <div id="history" class="items history-items" aria-label="Execution history"></div>
+            </div>
+            <div class="support-card">
+              <span class="support-icon" aria-hidden="true">?</span>
+              <div><h3>Testing another account?</h3><p>Complete its IAM trust and target setup first.</p>
+                <button type="button" data-page="guide" class="text-button">View setup guide →</button>
+              </div>
+            </div>
+          </aside>
+
+          <div class="job-content">
+            <div id="empty-workspace" class="card empty-workspace" hidden>
+              <h2>Select or register a job</h2>
+              <p>Choose an approved target to prepare your first execution.</p>
+              <button type="button" data-page="templates" class="primary">Browse templates</button>
+            </div>
+            <div id="selected-workspace">
+              <article class="card job-header">
+                <div class="job-title-row">
+                  <div>
+                    <div class="job-overline"><span id="type" class="connector-tag">AWS</span><span id="scope-tag" class="scope-tag">—</span></div>
+                    <h2 id="name">Loading jobs…</h2>
+                    <p id="job-description" class="muted"></p>
+                  </div>
+                  <div class="job-actions">
+                    <button id="run-new" type="button" class="secondary" hidden>New run</button>
+                    <button id="produce" type="button" class="primary large" disabled>Run job <span aria-hidden="true">→</span></button>
+                  </div>
+                </div>
+                <dl class="target-facts">
+                  <div><dt>AWS account</dt><dd id="job-account">—</dd></div>
+                  <div><dt>Region</dt><dd id="job-region">—</dd></div>
+                  <div><dt>Target</dt><dd id="job-target">—</dd></div>
+                  <div><dt>Application</dt><dd id="job-app">—</dd></div>
+                </dl>
+                <div id="notice" class="alert" role="status" hidden></div>
+              </article>
+
+              <div class="detail-grid">
+                <article class="card payload-card">
+                  <div class="card-heading"><h2>Job configuration</h2><span id="job-version" class="muted"></span></div>
+                  <div class="segmented" role="tablist" aria-label="Job configuration view">
+                    <button id="details" type="button" class="active" role="tab" aria-selected="true">Job details</button>
+                    <button id="preview" type="button" role="tab" aria-selected="false">Kafka request</button>
+                  </div>
+                  <p id="topic" class="code-caption"></p>
+                  <div class="code-panel">
+                    <div class="code-toolbar"><span id="code-label">Job JSON</span><button id="copy" type="button" class="code-button">Copy JSON</button></div>
+                    <pre id="json" tabindex="0">Select or register a job.</pre>
+                  </div>
+                </article>
+
+                <article class="card execution-card">
+                  <div class="card-heading">
+                    <div><h2>Execution</h2><p class="muted">Live status from the adapter and AWS.</p></div>
+                    <output id="status" class="status-badge" data-status="READY">Ready</output>
+                  </div>
+                  <div id="run-summary" class="run-summary" hidden>
+                    <div><span>Run ID</span><strong id="run-id">—</strong><button id="copy-run" type="button" class="text-button">Copy</button></div>
+                    <div><span>Native execution</span><strong id="native-id">—</strong></div>
+                  </div>
+                  <div id="diagnostic" class="diagnostic" hidden>
+                    <strong id="diagnostic-title"></strong><p id="diagnostic-text"></p>
+                    <button type="button" data-page="guide" class="text-button">Check permissions & setup →</button>
+                  </div>
+                  <div class="timeline-heading"><h3>Event timeline</h3><span id="event-count" class="muted"></span></div>
+                  <div id="terminal" class="timeline" aria-live="polite">
+                    <div class="timeline-empty"><span aria-hidden="true">◎</span><h3>Ready to execute</h3><p>Run the job to see the command, routing, submission and outcome here.</p></div>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
         </div>
-        <div id="terminal" aria-live="polite">Waiting for a command…</div>
+      </section>
+
+      <section id="templates-page" data-view="templates" hidden>
+        <div class="page-heading">
+          <div><p class="eyebrow">AWS CONNECTOR</p><h1>Job templates</h1><p class="subtitle">Start from an approved target or prepare an onboarding form for a new AWS account.</p></div>
+          <div class="heading-actions">
+            <button type="button" data-page="guide" class="secondary">Onboarding guide</button>
+            <button id="new-account" type="button" class="primary">New account setup ↓</button>
+          </div>
+        </div>
+        <article class="card table-card">
+          <div class="card-heading"><div><h2>Ready-to-use templates</h2><p class="muted">Use any registered target to configure a job.</p></div><span id="template-count" class="counter"></span></div>
+          <div class="template-filters">
+            <label for="template-type">Connector</label><select id="template-type"><option value="">All connectors</option></select>
+            <label for="template-account">Account</label><select id="template-account"><option value="">All accounts</option></select>
+          </div>
+          <div id="template-cards" class="template-grid"></div>
+        </article>
+        <article id="new-account-section" class="card handoff-card">
+          <div class="card-heading"><div><h2>Onboard a new account</h2><p class="muted">Prepare the correct job details to share with Atlas for approval.</p></div></div>
+          <div class="handoff-grid">
+            <div>
+              <div class="field"><label for="handoff-type">Job type</label><select id="handoff-type"></select></div>
+              <div id="handoff-description" class="helper"></div>
+              <div id="handoff-fields" class="field-list"></div>
+              <div class="handoff-actions">
+                <button id="copy-handoff" class="primary" type="button">Copy JSON</button>
+                <button id="download-handoff" class="secondary" type="button">Download JSON</button>
+              </div>
+              <button type="button" data-page="guide" class="text-button">View IAM and completion setup →</button>
+            </div>
+            <div class="handoff-preview">
+              <div class="segmented" role="tablist" aria-label="Onboarding sample">
+                <button type="button" data-sample="handoff" role="tab" class="active" aria-selected="true">Job JSON</button>
+                <button type="button" data-sample="trust" role="tab" aria-selected="false">IAM trust</button>
+                <button type="button" data-sample="permissions" role="tab" aria-selected="false">IAM permissions</button>
+                <button type="button" data-sample="event" role="tab" aria-selected="false">Events</button>
+              </div>
+              <p id="sample-note" class="helper sample-note"></p>
+              <div class="code-panel"><div class="code-toolbar"><span id="handoff-code-label">Example onboarding JSON</span></div><pre id="handoff-json" tabindex="0"></pre></div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="guide-page" data-view="guide" hidden>
+        <div class="page-heading">
+          <div><p class="eyebrow">SETUP &amp; REFERENCE</p><h1>Onboarding guide</h1><p class="subtitle">Everything an AWS workload owner needs to register and run a job.</p></div>
+          <a id="download-guide" href="/assets/onboarding.md" download="atlas-aws-onboarding.md" class="secondary button-link">Download Markdown ↓</a>
+        </div>
+        <div class="guide-grid">
+          <aside class="card guide-sidebar">
+            <h2>On this page</h2>
+            <nav id="guide-toc" aria-label="Guide contents"></nav>
+            <div class="guide-helper"><h3>Need a JSON sample?</h3><p>Browse the templates for each connector type.</p><button type="button" data-page="templates" class="text-button">Open templates →</button></div>
+          </aside>
+          <article id="guide-content" class="card guide-content" aria-label="AWS onboarding instructions"><p class="muted">Loading the onboarding guide…</p></article>
+        </div>
       </section>
     </main>
-    <dialog id="editor">
+
+    <dialog id="editor" aria-labelledby="editor-title">
       <form id="register">
-        <div class="line">
-          <h2>Register jobs</h2>
-          <button type="button" id="close">Close</button>
+        <header class="dialog-header"><div><p class="eyebrow">JOB REGISTRATION</p><h2 id="editor-title">Register a job</h2><p class="muted">Use an approved template or upload your onboarding JSON.</p></div><button type="button" id="close" class="icon-button" aria-label="Close registration">×</button></header>
+        <div class="dialog-body">
+          <div class="field target-field"><label for="target-template">Approved target template</label><select id="target-template"></select></div>
+          <div class="editor-summary" id="editor-summary"></div>
+          <div class="form-grid">
+            <div class="field"><label for="editor-tenant">Tenant</label><input id="editor-tenant" autocomplete="off"></div>
+            <div class="field"><label for="editor-application">Application</label><input id="editor-application" autocomplete="off"></div>
+            <div class="field"><label for="editor-node">Job / node ID</label><input id="editor-node" autocomplete="off"></div>
+            <div class="field"><label for="editor-version">Job definition version</label><input id="editor-version" type="number" min="1" step="1"></div>
+          </div>
+          <div class="editor-toolbar">
+            <label for="source">Registration JSON</label>
+            <div><button id="format-json" type="button" class="secondary compact">Format</button><label class="secondary compact upload-button" for="file">Upload JSON</label><input id="file" type="file" accept=".json,application/json" hidden></div>
+          </div>
+          <textarea id="source" aria-label="Job registration JSON" spellcheck="false" required></textarea>
+          <p id="problem" class="alert" role="alert" hidden></p>
+          <p class="helper">Upload one job or an array of up to 50 jobs. Keep the approved AWS binding. Increment the job definition version for changes.</p>
         </div>
-        <p>
-          Choose a template or upload one job or an array of up to 50 jobs. Set
-          the tenant, application and node IDs. Keep the registered AWS binding.
-          Increment jobDefinitionVersion for changes.
-        </p>
-        <div class="line templates">
-          <button type="button" id="batch">Batch template</button
-          ><button type="button" id="ssm">EC2 / SSM template</button
-          ><button type="button" id="lambda-sync">Lambda Sync</button
-          ><button type="button" id="lambda-async">Lambda Async</button
-          ><button type="button" id="glue">Glue</button
-          ><button type="button" id="ecs">ECS</button
-          ><label
-            >Upload JSON<input
-              type="file"
-              id="file"
-              accept=".json,application/json"
-              hidden
-          /></label>
-        </div>
-        <textarea
-          id="source"
-          aria-label="Job registration JSON"
-          spellcheck="false"
-          required
-        ></textarea>
-        <p id="problem" role="alert"></p>
-        <button class="primary">Save to DynamoDB</button>
+        <footer class="dialog-footer"><button id="cancel" type="button" class="secondary">Cancel</button><button id="save-job" type="submit" class="primary">Save job</button></footer>
       </form>
     </dialog>
+
+    <div id="toast" class="toast" role="status" hidden></div>
   </body>
 </html>

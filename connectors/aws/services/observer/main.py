@@ -4,7 +4,7 @@ import os
 
 import boto3
 
-from shared.contracts import REGION, TERMINAL, observation, target
+from shared.contracts import REGION, TERMINAL, native_partition, observation, target
 from shared.runtime import get, publish, put, rows
 
 STATES = {
@@ -41,10 +41,13 @@ STATES = {
 def ecs_state(detail, container):
     raw = detail["lastStatus"]
     if raw == "STOPPED":
-        probe = next((c for c in detail.get("containers", []) if c["name"] == container), {})
+        required = [container] if isinstance(container, str) else container
+        exits = {c["name"]: c.get("exitCode") for c in detail.get("containers", [])}
         if detail.get("stopCode") == "UserInitiated":
             return "CANCELLED"
-        if detail.get("stopCode") == "EssentialContainerExited" and probe.get("exitCode") == 0:
+        if detail.get("stopCode") == "EssentialContainerExited" and all(
+            exits.get(name) == 0 for name in required
+        ):
             return "SUCCEEDED"
         return "FAILED"
     if raw in ("PROVISIONING", "PENDING", "ACTIVATING"):
@@ -61,69 +64,73 @@ def forward(event):
     if (event["source"], event["detail-type"]) == ("aws.batch", "Batch Job State Change"):
         mode = "batch"
         native = detail["jobId"]
-        binding = target(mode)
-        if (
-            detail["jobQueue"] != binding["resourceArn"]
-            or detail["jobDefinition"] != binding["configuration"]["jobDefinitionArn"]
-        ):
-            raise ValueError("Batch target mismatch")
     elif (event["source"], event["detail-type"]) == (
         "aws.ssm",
         "EC2 Command Invocation Status-change Notification",
     ):
         mode = "ec2-ssm"
         native = detail["command-id"]
-        binding = target(mode)
-        if (
-            detail["instance-id"] != binding["resourceArn"].split("/")[-1]
-            or detail["document-name"] != binding["configuration"]["documentName"]
-        ):
-            raise ValueError("SSM target mismatch")
     elif (event["source"], event["detail-type"]) == ("aws.glue", "Glue Job State Change"):
         mode = "glue"
-        binding = target(mode)
-        if detail["jobName"] != binding["configuration"]["jobName"]:
-            raise ValueError("Glue target mismatch")
         native = detail["jobRunId"]
         raw = detail["state"]
     elif (event["source"], event["detail-type"]) == ("aws.ecs", "ECS Task State Change"):
         mode = "ecs"
-        binding = target(mode)
-        config = binding["configuration"]
-        if (
-            detail["clusterArn"] != config["clusterArn"]
-            or detail["taskDefinitionArn"] != binding["resourceArn"]
-        ):
-            raise ValueError("ECS target mismatch")
         native = detail["taskArn"]
         raw = detail["lastStatus"]
-        status = ecs_state(detail, config["container"])
     elif event["source"] == "lambda" and event["detail-type"] in (
         "Lambda Function Invocation Result - Success",
         "Lambda Function Invocation Result - Failure",
     ):
         mode = "lambda-async"
-        binding = target(mode)
         context = detail["requestContext"]
-        if context["functionArn"] not in (binding["resourceArn"], binding["resourceArn"] + ":$LATEST"):
-            raise ValueError("Lambda target mismatch")
         native = context["requestId"]
         lookup = "lambda-async/" + detail["requestPayload"]["attemptId"]
         raw = context["condition"]
         status = (
             "SUCCEEDED"
-            if (
-                event["detail-type"].endswith(" - Success")
-                and raw == "Success"
-                and not detail["responseContext"].get("functionError")
-            )
+            if event["detail-type"].endswith(" - Success")
+            and raw == "Success"
+            and not detail["responseContext"].get("functionError")
             else "FAILED"
         )
     else:
         raise ValueError("Unexpected EventBridge event")
-    if event["account"] != binding["accountId"] or event["region"] != binding["region"]:
+
+    account, region = event["account"], event["region"]
+    if not account.isdigit():
+        raise ValueError("Unexpected AWS account")
+    pk = native_partition(mode, account, region, lookup or native)
+    binding = get(pk, "BINDING") if pk.startswith(f"NATIVE#{account}#{region}#") else target(mode)
+    if not binding:
+        return False  # The remote receipt may not have arrived yet.
+    if (account, region) != (binding["accountId"], binding["region"]):
         raise ValueError("Unexpected AWS scope")
-    pk = "NATIVE#" + (lookup or native)
+    config = binding["configuration"]
+    if mode == "batch" and (
+        detail["jobQueue"] != binding["resourceArn"]
+        or detail["jobDefinition"] != config["jobDefinitionArn"]
+    ):
+        raise ValueError("Batch target mismatch")
+    if mode == "ec2-ssm" and (
+        detail["instance-id"] != binding["resourceArn"].split("/")[-1]
+        or detail["document-name"] != config["documentName"]
+    ):
+        raise ValueError("SSM target mismatch")
+    if mode == "glue" and detail["jobName"] != config["jobName"]:
+        raise ValueError("Glue target mismatch")
+    if mode == "ecs":
+        if (
+            detail["clusterArn"] != config["clusterArn"]
+            or detail["taskDefinitionArn"] != binding["resourceArn"]
+        ):
+            raise ValueError("ECS target mismatch")
+        status = ecs_state(detail, config.get("requiredContainers") or config["container"])
+    if mode == "lambda-async" and context["functionArn"] not in (
+        binding["resourceArn"],
+        binding["resourceArn"] + ":$LATEST",
+    ):
+        raise ValueError("Lambda target mismatch")
     cmd = get(pk, "REQUEST")
     if not cmd:
         return False  # SQS retries events that arrived before the adapter saved the receipt.
@@ -149,19 +156,25 @@ def forward(event):
         ):
             return True
         result = observation(
-            cmd, status, "AWS_EVENTBRIDGE", event["id"], len(previous) + 2, native, raw, event["time"]
+            cmd,
+            status,
+            "AWS_EVENTBRIDGE",
+            event["id"],
+            len(previous) + 2,
+            native,
+            raw,
+            event["time"],
         )
         if mode == "ecs":
             result["nativeVersion"] = detail["version"]
             if raw == "STOPPED":
-                result["evidence"]["exitCode"] = next(
-                    (
-                        c.get("exitCode")
-                        for c in detail.get("containers", [])
-                        if c["name"] == config["container"]
-                    ),
-                    None,
-                )
+                exits = {c["name"]: c.get("exitCode") for c in detail.get("containers", [])}
+                if "requiredContainers" in config:
+                    result["evidence"]["exitCodes"] = {
+                        name: exits.get(name) for name in config["requiredContainers"]
+                    }
+                else:
+                    result["evidence"]["exitCode"] = exits.get(config["container"])
         if not put(pk, sk, result):
             result = get(pk, sk)
     publish(cmd, result)
